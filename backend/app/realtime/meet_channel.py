@@ -93,6 +93,9 @@ class MeetChannel(CounterpartyChannel):
         end = time.monotonic() + self.ROSTER_WAIT_S
         while not session.room.present and time.monotonic() < end:
             await asyncio.sleep(0.1)
+        if session.room.rehearsing and self.ROSTER_WAIT_S:
+            # Others already in the room are announced a moment later: don't take it as rehearsal.
+            await asyncio.sleep(min(1.0, self.ROSTER_WAIT_S))
 
     async def after_agent_turn(self, session: "LiveSession") -> None:
         await session.set_state_listening()
@@ -103,8 +106,9 @@ class MeetChannel(CounterpartyChannel):
             await self.send({"type": "bye"})
             self.closed = True
         conv = session.conv
+        # First, because once the bot leaves, this server's socket closes and it may be frozen.
+        await session.c.repo.set_meet_status(conv.id, "left")
         fresh = await session.c.repo.get_conversation(conv.id)
         bot = (fresh.meet_bot_id if fresh else None) or conv.meet_bot_id
         if bot and session.c.meet is not None:
             await session.c.meet.leave(bot)
-        await session.c.repo.set_meet_status(conv.id, "left")

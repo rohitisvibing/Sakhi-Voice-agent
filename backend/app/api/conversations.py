@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api.meet import ensure_report, owes_report
 from app.api.ownership import owned_conversation, owned_mission
 from app.api.profiles import Principal
 from app.core.auth import check_daily_limit
@@ -77,6 +78,12 @@ async def report(conversation_id: str, pid: Principal) -> OutcomeReport:
     r = await c.repo.get_report(conversation_id)
     if r:
         return r
+    conv = await c.repo.get_conversation(conversation_id)
+    if conv and owes_report(conv):
+        if await ensure_report(c, conv) and (r := await c.repo.get_report(conversation_id)):
+            return r
+        raise AppError(ErrorKind.invalid_state, "The report is still being written.",
+                       retryable=True)
     live = manager.peek(conversation_id)
     if live and live.report_task and not live.report_task.done():
         raise AppError(ErrorKind.invalid_state, "The report is still being written.",

@@ -13,6 +13,7 @@ import { ErrorNote } from "@/components/shell/ErrorNote";
 import { signOut, useMe } from "@/components/shell/AuthGate";
 import { openPaywall } from "@/lib/paywall";
 import { useBilling } from "@/hooks/useBilling";
+import { LANGUAGES } from "@/lib/languages";
 import { cn } from "@/lib/utils";
 
 const POLICIES: { p: Disclosure; icon: LucideIcon; on: string }[] = [
@@ -21,7 +22,6 @@ const POLICIES: { p: Disclosure; icon: LucideIcon; on: string }[] = [
   { p: "approval", icon: Hand, on: "bg-warning/15 text-warning" },
   { p: "never", icon: EyeOff, on: "bg-error/15 text-error" },
 ];
-const LANGUAGES = ["English", "Hindi", "Kannada", "Tamil", "Telugu", "Malayalam", "Marathi", "Bengali", "Gujarati", "Punjabi", "Odia"];
 
 const inline =
   "w-full rounded-lg bg-transparent px-2 py-1.5 -mx-2 text-body text-ink transition-colors field-sizing-content hover:bg-surface/70 focus:bg-surface focus:outline-none focus:ring-1 focus:ring-line placeholder:text-ink-3";

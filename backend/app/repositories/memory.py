@@ -118,6 +118,15 @@ class MemoryRepository(Repository):
         c.meet_epoch += 1
         return c.meet_epoch
 
+    async def claim_report(self, conversation_id, idle_s):
+        c = self.conversations.get(conversation_id)
+        if c is None or c.state != "completed" \
+                or (utcnow() - c.updated_at).total_seconds() < idle_s:
+            return False
+        c.meet_epoch += 1
+        c.updated_at = utcnow()
+        return True
+
     async def update_meet(self, conversation_id, **fields):
         c = self.conversations.get(conversation_id)
         if c is not None:

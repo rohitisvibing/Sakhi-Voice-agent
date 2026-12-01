@@ -113,12 +113,14 @@ export function Workspace({ id }: { id: string }) {
   const { state, takeover, paused, muted } = view;
   const mode = view.conversation?.mode;
   const meet = mode === "meet";
-  const meetStatus = view.conversation?.meet_status ?? "preparing";
+  const savedStatus = view.conversation?.meet_status ?? "preparing";
   const floating = useFloatingWindow();
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const live = LIVE.includes(state);
   const finished = state === "completed" || state === "failed";
+  // Once the conversation is over she is out, even if the last status never arrived.
+  const meetStatus = finished && savedStatus === "in_meeting" ? "left" : savedStatus;
   const started = view.events.some((e) => e.kind === "speech");
   // A meeting starts itself when she's let in: there is no Start button to press.
   const begun = meet || mode === "phone" || started || !["ready", "idle"].includes(state);

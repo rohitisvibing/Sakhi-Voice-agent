@@ -17,6 +17,7 @@ from app.models.transcript import EventKind, Speaker, TranscriptEvent
 from app.providers.llm.base import LLMProvider, Message
 
 from . import prompts
+from .approval_manager import HOLDING_LINES
 from .context_manager import state_context, turn_context_parts
 from .meeting import norm_name
 from .policy_guard import Action, GuardResult, check_turn, counterparty_numbers
@@ -164,6 +165,10 @@ async def plan_turn(llm: LLMProvider, inputs: TurnInputs) -> TurnDecision:
         plan.response_text = ("I'll need to check that with the person I'm representing "
                               "before I can answer.")
         plan.response_language, plan.response_text_en = "English", None
+        lang = inputs.spec.communication.spoken_language
+        if lang in HOLDING_LINES and lang != "English":
+            plan.response_text, plan.response_language = HOLDING_LINES[lang], lang
+            plan.response_text_en = HOLDING_LINES["English"]
         plan.offers_made, plan.accepts_offer = [], False
         guard = GuardResult(Action.allow, plan=plan)
     approval, key = _approval_from(plan, guard, inputs.profile, last_cp)

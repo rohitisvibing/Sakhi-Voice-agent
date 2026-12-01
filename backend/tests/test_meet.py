@@ -5,6 +5,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import time
 from datetime import timedelta
 
@@ -537,3 +538,208 @@ def test_a_past_phone_call_opens_read_only(container):
         ws.send_json({"type": "ping"})
         assert ws.receive_json()["type"] == "pong"
     assert not container.repo.call_commands
+
+
+async def test_removing_her_finishes_the_meeting_before_the_poller_is_cancelled(
+        make_session, container, meet, monkeypatch):
+    """Remove runs finish() inside the poller; the socket loop must not cancel it half-way."""
+    s, _ = await _live(make_session, container, ScriptedLLM({
+        "turn": [turn("Hi.")], "report": [{"final_outcome": "Nothing agreed."}]}))
+    left = []
+
+    async def slow_leave(bot_id):
+        await asyncio.sleep(0.6)  # longer than the socket loop's own tick
+        left.append(bot_id)
+        return True
+    monkeypatch.setattr(meet, "leave", slow_leave)
+    monkeypatch.setattr(meet_stream, "POLL_S", 0.01)
+
+    class Socket:
+        async def receive(self):
+            await asyncio.Event().wait()
+
+        async def close(self, *_, **__):
+            pass
+
+    await s.c.repo.add_call_command(s.conv.id, "end", {})
+    await asyncio.wait_for(meet_stream._run(s.c, s, Socket()), 10)
+    conv = s.c.repo.conversations[s.conv.id]
+    assert left == ["bot_1"] and conv.state == S.completed and conv.meet_status == "left"
+    assert s.conv.id in s.c.repo.reports
+
+
+async def test_a_finished_meeting_without_a_report_is_written_once_by_whoever_looks(
+        make_session, container, meet):
+    from app.api import meet as api
+    s, _ = await _live(make_session, container, ScriptedLLM({
+        "turn": [turn("Hi.")], "report": [{"final_outcome": "Nothing agreed."}]}))
+    await s.handoff()
+    repo, cid, now = s.c.repo, s.conv.id, utcnow()
+    await repo.update_meet(cid, state=S.completed, meet_epoch=1, ended_at=now, updated_at=now,
+                           meet_started_at=now - timedelta(seconds=70))
+    conv = (await repo.get_conversation(cid)).model_copy()
+    assert not await api.ensure_report(s.c, conv)  # its own server still has time
+    await repo.update_meet(cid, updated_at=now - timedelta(seconds=30))
+    got = await asyncio.gather(*(api.ensure_report(s.c, conv) for _ in range(3)))
+    assert sorted(got) == [False, False, True]
+    assert repo.conversations[cid].meet_status == "left" and meet.left == ["bot_1"]
+    assert 69 <= repo.reports[cid].meeting.duration_seconds <= 71
+
+
+def is_intro(e):
+    return "AI assistant" in e.text or "AI ಅಸಿಸ್ಟೆಂಟ್" in e.text
+
+
+# ---- language, hearing and rehearsal -----------------------------------------------------
+def test_odia_has_its_own_code_for_live_recognition_only():
+    from app.providers.languages import language_name, stt_code, to_code, to_name
+    assert stt_code("od-IN") == "or-IN" and stt_code("kn-IN") == "kn-IN"
+    assert to_code("Odia") == "od-IN" and to_name("or-IN") == "Odia"
+    assert [language_name(x) for x in ("odia", "Oriya", "or-IN", "Klingon", None)] == [
+        "Odia", "Odia", "Odia", None, None]
+
+
+def test_every_language_has_an_introduction_and_a_holding_line():
+    from app.providers.languages import LANGUAGES
+    from app.services.approval_manager import HOLDING_LINES
+    for lang in LANGUAGES:
+        line, spoken, en = introduction("Sakhi", "Ananya", lang)
+        assert spoken == lang and "Ananya" in line and "Sakhi" in line and lang in HOLDING_LINES
+        assert re.search(r"AI|एआई", line)
+        assert (en is None) == (lang == "English")
+
+
+async def test_she_listens_in_auto_and_odia_lines_are_labelled(make_session, container, meet,
+                                                                monkeypatch):
+    asked = []
+    real = container.stt.open_stream
+
+    async def spy(code="auto"):
+        asked.append(code)
+        return await real(code)
+    monkeypatch.setattr(container.stt, "open_stream", spy)
+    s, _ = await _live(make_session, container, ScriptedLLM({"turn": [turn("a"), turn("b")]}))
+    s.spec.counterparty.preferred_language = "Odia"
+    await s.on_audio(b"\x00\x00" * 1600)
+    s.c.stt.streams[-1].say("ଭଡ଼ା ₹35,000", language="or-IN")
+    await asyncio.sleep(0.1)
+    assert asked == ["auto"]
+    assert any(e.language == "Odia" and "35,000" in e.text for e in s.events)
+    await settle(s)
+
+
+async def test_an_outage_of_hearing_is_announced_once_and_so_is_recovery(
+        make_session, container, meet):
+    s, _ = await _live(make_session, container, ScriptedLLM({"turn": [turn("a"), turn("b")]}))
+
+    def said(x):
+        return sum(x in e.text for e in s.events)
+    await s._cant_hear()
+    assert said("can't hear") == 0  # one hiccup is not an outage
+    await s._cant_hear()
+    await s._cant_hear()
+    assert said("can't hear") == 1
+    await s.on_audio(b"\x00\x00" * 1600)
+    s.c.stt.streams[-1].say("Hello there friend")
+    await asyncio.sleep(0.1)
+    await settle(s)
+    assert said("can hear the meeting again") == 1
+
+
+async def test_alone_the_owner_plays_the_other_side(make_session, container, meet):
+    llm = ScriptedLLM({"turn": [turn("Why I'm here."), turn("Could you do ₹30,000?")]})
+    s, _ = await _live(make_session, container, llm, people=("Ananya",))
+    await _says(s, "Ananya", "The rent is ₹35,000.")
+    line = next(e for e in s.events if "35,000" in e.text)
+    assert line.speaker == Speaker.counterparty and line.meta["rehearsal"]
+    prompt = llm.calls[-1][1][-1].content if llm.calls[-1][0] == "turn" else next(
+        m[-1].content for t, m in reversed(llm.calls) if t == "turn")
+    assert "rehearsing" in prompt and "matches the principal" not in prompt
+    assert any(e.text == "Could you do ₹30,000?" for e in s.events)
+
+
+async def test_when_others_join_the_rehearsal_stops_counting(make_session, container, meet):
+    llm = ScriptedLLM({"turn": [turn("Why I'm here."), turn("Noted."), turn("I'm here about the "
+                                "rent."), turn("Sure."), turn("OK.")]})
+    s, _ = await _live(make_session, container, llm, people=("Ananya",))
+    await _says(s, "Ananya", "I can do ₹39,000 for you.")
+    s.authorised_amounts.add(39000.0)
+    s.negotiation.agreements.append("39,000")
+    s.room.apply("join", "9", "Rahul", utcnow())
+    await s.check_company()
+    await settle(s)
+    await s.check_company()
+    intros = [e for e in s.events if is_intro(e) and e.speaker == Speaker.agent]
+    assert len(intros) == 2 and intros[1].id in {e.id for e in s.live_events}
+    assert not s.authorised_amounts and not s.negotiation.agreements
+    assert not any("39,000" in e.text for e in s._inputs(None).events)
+    await _says(s, "Ananya", "Sakhi, please go on.")
+    assert next(e for e in s.events if "go on" in e.text).speaker == Speaker.user
+    # They leave: still the principal, never back to playing the other side.
+    s.room.apply("leave", "9", "Rahul", utcnow())
+    assert not s.room.rehearsing and s.room.is_principal("Ananya")
+    assert "don't negotiate" in s._meet_context()
+
+
+async def test_newcomers_hear_who_she_is_before_anything_else_even_after_a_pause(
+        make_session, container, meet):
+    llm = ScriptedLLM({"turn": [turn("Why I'm here."), turn("About the rent."), turn("x")]})
+    s, _ = await _live(make_session, container, llm, people=("Ananya",))
+    await s.pause()
+    s.room.apply("join", "9", "Rahul", utcnow())
+    await s.check_company()
+    await settle(s)
+    assert s._intro_due()
+    await s.resume()
+    await s.check_company()
+    await settle(s)
+    said = [e for e in s.live_events if e.speaker == Speaker.agent and e.kind == "speech"]
+    assert said and is_intro(said[0]) and not s._intro_due()
+
+
+async def test_others_there_from_the_start_is_not_a_rehearsal(make_session, container, meet):
+    s, _ = await _live(make_session, container, ScriptedLLM({"turn": [turn("Hi.")]}),
+                       people=("Ananya", "Rahul"))
+    await s.check_company()
+    await settle(s)
+    assert not s._real_start() and len(
+        [e for e in s.events if is_intro(e)]) == 1
+
+
+async def test_the_rehearsal_marker_survives_a_server_change(make_session, container, meet):
+    from app.realtime.session import LiveSession
+    llm = ScriptedLLM({"turn": [turn("Why."), turn("About the rent."), turn("x")]})
+    s, _ = await _live(make_session, container, llm, people=("Ananya",))
+    s.room.apply("join", "9", "Rahul", utcnow())
+    await s.check_company()
+    await settle(s)
+    await s.handoff()
+    nxt = LiveSession(s.c, s.conv, s.mission, s.profile,
+                      await s.c.repo.list_events(s.conv.id), [])
+    nxt.restore(s.conv.meet_checkpoint)
+    assert nxt._real_start() == s._real_start() > 0 and not nxt._intro_due()
+
+
+def test_the_dropdown_wins_and_refining_keeps_it(rent_spec):
+    from app.models.mission import ExtractionResult, ExtractRequest
+    from app.services.objective_engine import _post_validate
+    spec = rent_spec.model_copy(deep=True)
+    spec.communication.languages = ["Kannada", "English"]
+    spec.communication.spoken_language = "Kannada"
+    req = ExtractRequest(text="Talk in Kannada please", spoken_language="Odia")
+    out = _post_validate(ExtractionResult(spec=spec), req).spec.communication
+    assert out.spoken_language == "Odia" and out.languages == ["Odia", "Kannada", "English"]
+    spec.communication.spoken_language = "Klingon"
+    assert _post_validate(ExtractionResult(spec=spec)).spec.communication.spoken_language is None
+
+
+async def test_refine_keeps_the_chosen_language(rent_spec):
+    from app.models.mission import ExtractionResult
+    from app.services import objective_engine
+    old = rent_spec.model_copy(deep=True)
+    old.communication.spoken_language = "Odia"
+    fresh = rent_spec.model_copy(deep=True)
+    llm = ScriptedLLM({"refine": [ExtractionResult(spec=fresh).model_dump()]})
+    got = await objective_engine.refine(llm, old, "x", {"Q": "A"})
+    assert got.spec.communication.spoken_language == "Odia"
+    assert got.spec.communication.languages[0] == "Odia"

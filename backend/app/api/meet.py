@@ -19,6 +19,7 @@ from app.models.conversation import (
     ConversationState,
     MeetStatus,
 )
+from app.models.mission import MissionStatus
 from app.models.principal import PrincipalProfile
 from app.models.transcript import EventKind, Speaker, TranscriptEvent
 from app.providers.meet.recall import verify
@@ -30,6 +31,7 @@ log = logging.getLogger(__name__)
 router = APIRouter(tags=["meet"])
 _OVER = (ConversationState.completed, ConversationState.failed)
 MAX_BODY = 65_536
+REPORT_IDLE_S = 20.0  # how long the meeting's own server gets to write the report
 
 NOTES = {
     MeetStatus.waiting: "Sakhi is asking to join. Admit her from the meeting.",
@@ -83,7 +85,13 @@ async def apply_status(c: Container, conv: Conversation, status: MeetStatus) -> 
 
 async def refresh(c: Container, conv: Conversation) -> None:
     """Ask Recall where the bot is (while someone is watching it join or leave)."""
-    if not conv.meet_bot_id or c.meet is None or conv.state in _OVER:
+    if not conv.meet_bot_id or c.meet is None:
+        return
+    if conv.state in _OVER:
+        # The meeting was finished but its server was cut off: make sure the bot is out.
+        if conv.meet_epoch > 0 and conv.meet_status not in MEET_ENDED \
+                and await c.meet.leave(conv.meet_bot_id):
+            await c.repo.set_meet_status(conv.id, MeetStatus.left.value)
         return
     got = await c.meet.status(conv.meet_bot_id)
     status = status_of(*got) if got else None
@@ -112,6 +120,36 @@ async def finish_orphan(c: Container, conversation_id: str) -> None:
     await session.finish("Sakhi left the meeting.")
     if session.report_task:
         await session.report_task
+
+
+def owes_report(conv: Conversation) -> bool:
+    return (conv.mode == ConversationMode.meet and conv.state == ConversationState.completed
+            and conv.meet_epoch > 0)
+
+
+async def ensure_report(c: Container, conv: Conversation) -> bool:
+    """Write the outcome of a finished meeting whose server was frozen before it could.
+    False while another server still has it."""
+    if not owes_report(conv) or not await c.repo.claim_report(conv.id, REPORT_IDLE_S):
+        return False
+    log.info("finishing meeting %s, left without a report", conv.id)
+    if await c.repo.set_meet_status(conv.id, MeetStatus.left.value) \
+            and conv.meet_bot_id and c.meet is not None:
+        await c.meet.leave(conv.meet_bot_id)
+    conv = await c.repo.get_conversation(conv.id) or conv
+    mission = await c.repo.get_mission(conv.mission_id)
+    if mission is None:
+        return False
+    profile = await c.repo.get_profile(mission.principal_id) \
+        or PrincipalProfile.blank(mission.principal_id)
+    session = LiveSession(c, conv, mission, profile, await c.repo.list_events(conv.id),
+                          await c.repo.list_approvals(conv.id))
+    session.restore(conv.meet_checkpoint)
+    await session.poll_room()
+    mission.status = MissionStatus.completed
+    await c.repo.save_mission(mission)
+    await session._generate_report()
+    return await c.repo.get_report(conv.id) is not None
 
 
 @router.post("/api/conversations/{conversation_id}/join", response_model=Conversation)

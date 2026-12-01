@@ -34,6 +34,7 @@ MAX_FRAME = 16_000          # bytes in one message (100 ms of audio is 3200)
 MAX_BYTES_PER_S = 96_000    # three times real time, so a reconnect can flush its buffer
 BURST = 1_000_000           # ...and up to 30 s of buffered audio at once
 RETURN_S = 30.0             # how long a dropped page may take to come back
+FINISH_S = 45.0             # closing notes and the report, once a meeting is over
 _ENDED = (ConversationState.completed, ConversationState.failed)
 
 
@@ -151,16 +152,29 @@ async def _run(c: Container, session: LiveSession, ws: WebSocket) -> None:
         if session.state not in _ENDED and not session.superseded and not rolled:
             channel.closed = True
             await session.handoff()
+        if session.state in _ENDED and not session.superseded:
+            # Remove and the time cap finish the meeting from the poller: let that complete
+            # before it is cancelled, and keep the socket (so this server) open for the report.
+            await _settle_finish(session)
         with contextlib.suppress(Exception):
             await ws.close()
         if session.state not in _ENDED:
             await _await_return(c, session, opened)
+            if session.state in _ENDED:
+                await _settle_finish(session)
         poller.cancel()
-        if session.report_task:
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(asyncio.shield(session.report_task), timeout=15)
         if manager.sessions.get(session.conv.id) is session:
             manager.sessions.pop(session.conv.id, None)
+
+
+async def _settle_finish(session: LiveSession) -> None:
+    end = time.monotonic() + FINISH_S
+    while not session.finish_done and time.monotonic() < end:
+        await asyncio.sleep(0.05)
+    if session.report_task:
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(asyncio.shield(session.report_task),
+                                   timeout=max(0.1, end - time.monotonic()))
 
 
 async def _await_return(c: Container, session: LiveSession, opened: float) -> None:
@@ -189,6 +203,7 @@ async def _poll(c: Container, session: LiveSession) -> None:
         n += 1
         try:
             await session.poll_room()
+            await session.check_company()
             if n % 4 == 0:
                 await session.check_lease()
             commands = [] if session.handed_off \

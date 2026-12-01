@@ -62,6 +62,9 @@ class Repository(ABC):
     async def claim_meeting(self, conversation_id: str) -> int | None:
         """Take the lease: returns the new epoch; servers with an older one can't save."""
     @abstractmethod
+    async def claim_report(self, conversation_id: str, idle_s: float) -> bool:
+        """Take on a finished meeting nobody has touched for idle_s; one caller at a time wins."""
+    @abstractmethod
     async def update_meet(self, conversation_id: str, **fields) -> None:
         """Write single fields without touching the rest of the row."""
     @abstractmethod

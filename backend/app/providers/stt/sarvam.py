@@ -14,6 +14,7 @@ from websockets.asyncio.client import ClientConnection, connect
 
 from app.core.config import Settings
 from app.core.errors import ErrorKind, ProviderError, from_http_status, missing_key
+from app.providers.languages import stt_code
 
 from .base import STTEvent, STTProvider, STTStream
 
@@ -99,7 +100,7 @@ class SarvamSTT(STTProvider):
 
     async def open_stream(self, language_code: str = "auto") -> STTStream:
         params = {
-            "language_code": language_code or "auto",
+            "language_code": stt_code(language_code or "auto"),
             "model": self.s.sarvam_stt_model,
             "endpointing": "vad",
             "encoding": "linear16",

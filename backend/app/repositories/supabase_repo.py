@@ -1,6 +1,7 @@
 """Supabase (PostgreSQL) repository using the service-role key, server-side only."""
 
 import asyncio
+from datetime import timedelta
 
 from supabase import AsyncClient, acreate_client
 
@@ -203,6 +204,19 @@ class SupabaseRepository(Repository):
             if res.data:
                 return n + 1
         return None
+
+    async def claim_report(self, conversation_id, idle_s):
+        # Raising the epoch also stops a server that wakes up late from overwriting the row.
+        cur = await (await self._t("conversations")).select("meet_epoch") \
+            .eq("id", conversation_id).limit(1).execute()
+        if not cur.data:
+            return False
+        n = int(cur.data[0]["meet_epoch"] or 0)
+        res = await (await self._t("conversations")) \
+            .update({"meet_epoch": n + 1, "updated_at": utcnow().isoformat()}) \
+            .eq("id", conversation_id).eq("meet_epoch", n).eq("state", "completed") \
+            .lt("updated_at", (utcnow() - timedelta(seconds=idle_s)).isoformat()).execute()
+        return bool(res.data)
 
     async def update_meet(self, conversation_id, **fields):
         row = {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in fields.items()}

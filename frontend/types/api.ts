@@ -45,6 +45,7 @@ export interface MissionSpec {
   counterparty: { type: string; name: string | null; preferred_language: string | null; notes: string | null };
   communication: {
     languages: string[];
+    spoken_language?: string | null;
     tone: string;
     personality: string | null;
     agent_name?: string | null;

@@ -62,7 +62,7 @@ export function OutcomeReportView({ id }: { id: string }) {
   const report = useQuery({
     queryKey: ["report", id],
     queryFn: () => api.report(id),
-    retry: (n, err) => n < 20 && err instanceof ApiError && err.status === 409,
+    retry: (n, err) => n < 40 && err instanceof ApiError && err.status === 409,
     retryDelay: 1500,
   });
   const detail = useQuery({ queryKey: ["conversation", id], queryFn: () => api.conversation(id) });

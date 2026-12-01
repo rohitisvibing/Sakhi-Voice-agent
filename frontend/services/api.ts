@@ -100,7 +100,7 @@ export const api = {
   },
   missions: () => request<MissionSummary[]>("/api/missions"),
   mission: (id: string) => request<Mission>(`/api/missions/${id}`),
-  extract: (body: { text: string; counterparty_type?: string; languages?: string[]; tone?: string; template_id?: string }) =>
+  extract: (body: { text: string; counterparty_type?: string; spoken_language?: string; tone?: string; template_id?: string }) =>
     request<Mission>("/api/missions/extract", { method: "POST", body: json(body) }),
   refine: (id: string, answers: Record<string, string>) =>
     request<Mission>(`/api/missions/${id}/refine`, { method: "POST", body: json({ answers }) }),

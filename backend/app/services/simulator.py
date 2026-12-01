@@ -19,7 +19,8 @@ def _public_brief(spec: MissionSpec) -> dict:
     return {
         "your_role": spec.counterparty.type,
         "your_name": spec.counterparty.name,
-        "preferred_language": spec.counterparty.preferred_language,
+        "preferred_language": spec.communication.spoken_language
+        or spec.counterparty.preferred_language,
         "situation_from_their_side": spec.context,
         "what_the_caller_wants": spec.objective,
         "languages_in_play": spec.communication.languages,

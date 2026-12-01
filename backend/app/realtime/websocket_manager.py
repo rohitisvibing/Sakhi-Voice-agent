@@ -196,7 +196,8 @@ FOLLOW_POLL_S = 0.75
 async def _follow(ws: WebSocket, c, conversation_id: str) -> None:
     """Mirror the meeting from the database, in the same messages a local session sends, and
     queue the principal's controls for the server holding it."""
-    from app.api.meet import refresh as refresh_meeting  # circular at import time
+    from app.api.meet import ensure_report, owes_report  # circular at import time
+    from app.api.meet import refresh as refresh_meeting
 
     from .session import LiveSession
 
@@ -227,6 +228,7 @@ async def _follow(ws: WebSocket, c, conversation_id: str) -> None:
             list(view.room.present.values()))
     polls = 0
     report_sent = False
+    report_pending = False
 
     async def receive() -> None:
         while True:
@@ -251,7 +253,7 @@ async def _follow(ws: WebSocket, c, conversation_id: str) -> None:
                     await repo.add_call_command(conversation_id, t, p)
 
     async def poll() -> None:
-        nonlocal last_ts, last, report_sent, polls
+        nonlocal last_ts, last, report_sent, report_pending, polls
         while True:
             await asyncio.sleep(FOLLOW_POLL_S)
             since = last_ts - timedelta(seconds=20) if last_ts else None
@@ -300,6 +302,15 @@ async def _follow(ws: WebSocket, c, conversation_id: str) -> None:
                     report_sent = True
                     await send({"type": "report.ready",
                                 "report": report.model_dump(mode="json")})
+                elif owes_report(fresh):
+                    if not report_pending:
+                        report_pending = True
+                        await send({"type": "report.pending"})
+                    if polls % 5 == 0:
+                        try:
+                            await ensure_report(c, fresh)
+                        except Exception:
+                            log.exception("could not finish the meeting's report")
 
     tasks = [asyncio.create_task(receive()), asyncio.create_task(poll())]
     try:

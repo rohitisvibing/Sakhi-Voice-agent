@@ -65,7 +65,7 @@ export function AddToMeet({ missionId, objective }: { missionId: string; objecti
           Your name in Google Meet
         </label>
         <input id="meet-name" className={field} maxLength={80} autoComplete="name" value={mine} onChange={(e) => setName(e.target.value)} />
-        <p className="mt-1.5 text-meta text-ink-3">If you join too, she&apos;ll know which voice is yours.</p>
+        <p className="mt-1.5 text-meta text-ink-3">Alone with her, you play the other side. When others join, she works for you.</p>
       </div>
       <div className="pt-4 text-center">
         <Button

@@ -8,11 +8,9 @@ import { ArrowUp, Loader2, Mic, SlidersHorizontal, Square } from "lucide-react";
 import { api } from "@/services/api";
 import { ErrorNote } from "@/components/shell/ErrorNote";
 import { AgentOrb } from "@/components/orb/AgentOrb";
+import { LanguageSelect } from "@/components/ui/language-select";
 import { IconButton } from "@/components/ui/icon-button";
-import { cn } from "@/lib/utils";
 import { useDictation } from "@/hooks/useDictation";
-
-const LANGS = ["English", "Kannada", "Hindi", "Tamil", "Telugu", "Malayalam", "Marathi", "Bengali"];
 
 const field =
   "h-11 w-full rounded-xl bg-bg/60 px-3.5 text-body text-ink ring-1 ring-line placeholder:text-ink-3 focus:outline-none focus:ring-aurora/60";
@@ -28,7 +26,7 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
   const [more, setMore] = useState(false);
   const [counterparty, setCounterparty] = useState("");
   const [tone, setTone] = useState("");
-  const [languages, setLanguages] = useState<string[]>([]);
+  const [language, setLanguage] = useState("");
   const area = useRef<HTMLTextAreaElement>(null);
   const dictation = useDictation((heard) => {
     setText((cur) => (cur.trim() ? `${cur.trimEnd()} ${heard}` : heard));
@@ -55,7 +53,7 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
         text: text.trim(),
         counterparty_type: counterparty.trim() || undefined,
         tone: tone.trim() || undefined,
-        languages: languages.length ? languages : undefined,
+        spoken_language: language || undefined,
         template_id: templateId ?? undefined,
       }),
     onSuccess: (m) => {
@@ -139,8 +137,9 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
           />
           <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
             <div className="flex min-w-0 items-center gap-1">
-              <IconButton label="Who, tone and language" icon={SlidersHorizontal} size="sm" active={more} onClick={() => setMore((v) => !v)} />
+              <IconButton label="Who and tone" icon={SlidersHorizontal} size="sm" active={more} onClick={() => setMore((v) => !v)} />
               <DictateButton dictation={dictation} disabled={extract.isPending} />
+              {dictation.status === "idle" && <LanguageSelect value={language} onChange={setLanguage} auto="Auto language" disabled={extract.isPending} />}
             </div>
             <IconButton label="Build mission" icon={ArrowUp} type="submit" tone="accent" disabled={!ready} />
           </div>
@@ -167,26 +166,6 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
                     Tone
                   </label>
                   <input id="tone" className={field} placeholder="Tone…" value={tone} onChange={(e) => setTone(e.target.value)} />
-                  <div className="flex flex-wrap gap-1.5 pt-1 sm:col-span-2" role="group" aria-label="Languages, in order">
-                    {LANGS.map((l) => {
-                      const i = languages.indexOf(l);
-                      return (
-                        <button
-                          key={l}
-                          type="button"
-                          aria-pressed={i >= 0}
-                          onClick={() => setLanguages((cur) => (i >= 0 ? cur.filter((x) => x !== l) : [...cur, l]))}
-                          className={cn(
-                            "min-h-8 rounded-full px-3 text-meta text-ink-2 ring-1 ring-line transition-colors hover:text-ink",
-                            i >= 0 && "bg-aurora-soft text-ink ring-aurora/50",
-                          )}
-                        >
-                          {i >= 0 && <span className="mr-1 text-aurora tabular">{i + 1}</span>}
-                          {l}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
               </motion.div>
             )}

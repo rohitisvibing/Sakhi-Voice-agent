@@ -10,6 +10,7 @@ import type { ApprovalKind, Mission, MissionSpec, Quantity } from "@/types/api";
 import { APPROVAL_LABEL } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { LanguageSelect } from "@/components/ui/language-select";
 import { IconButton } from "@/components/ui/icon-button";
 import { ErrorNote } from "@/components/shell/ErrorNote";
 import { DealLine, dealFrom } from "@/components/viz/DealLine";
@@ -244,12 +245,26 @@ export function MissionReview({ id }: { id: string }) {
             />
           </Fact>
           <Fact label="Speaks">
+            <LanguageSelect
+              value={spec.communication.spoken_language ?? ""}
+              onChange={(l) =>
+                set("communication", {
+                  ...spec.communication,
+                  spoken_language: l || null,
+                  languages: l ? [l, ...spec.communication.languages.filter((x) => x !== l)] : spec.communication.languages,
+                })
+              }
+              auto="Adapts to them"
+              disabled={locked}
+            />
+            {!spec.communication.spoken_language && (
             <input
               aria-label="Languages, preferred first"
               value={spec.communication.languages.join(", ")}
               onChange={(e) => set("communication", { ...spec.communication, languages: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })}
-              className={cn(inline, "text-body")}
+              className={cn(inline, "text-body mt-1")}
             />
+            )}
           </Fact>
           <Fact label="Tone">
             <input

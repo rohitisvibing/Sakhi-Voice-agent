@@ -20,6 +20,21 @@ def to_code(language: str | None, default: str = "en-IN") -> str:
     return LANGUAGES.get(key, default)
 
 
+def stt_code(code: str) -> str:
+    """Live recognition has its own code for Odia; speech output and REST use od-IN."""
+    return "or-IN" if code == "od-IN" else code
+
+
+def language_name(language: str | None) -> str | None:
+    """The supported language someone named ("odia", "Oriya", "od-IN"), or None."""
+    key = (language or "").strip()
+    if key in CODE_TO_NAME:
+        return CODE_TO_NAME[key]
+    key = key.split()[0].capitalize() if key else ""
+    key = {"Oriya": "Odia", "Bangla": "Bengali"}.get(key, key)
+    return key if key in LANGUAGES else None
+
+
 def to_name(code: str | None) -> str | None:
     if not code:
         return None

@@ -41,6 +41,9 @@ DEFAULT_AGENT_NAME = "Sakhi"
 
 class Communication(Schema):
     languages: list[str] = Field(default_factory=lambda: ["English"])
+    spoken_language: str | None = Field(
+        default=None, description="The one language the agent must speak, only if the person says "
+        "outright which to use; null when it is conditional or not mentioned")
     tone: str = "polite and clear"
     personality: str | None = None
     agent_name: str | None = Field(
@@ -131,6 +134,7 @@ class ExtractRequest(Schema):
     text: str = Field(min_length=8, max_length=6000)
     counterparty_type: str | None = None
     languages: list[str] | None = None
+    spoken_language: str | None = None
     tone: str | None = None
     template_id: str | None = None
 

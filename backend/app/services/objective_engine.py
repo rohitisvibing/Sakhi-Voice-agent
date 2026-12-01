@@ -10,10 +10,19 @@ from app.models.mission import (
     MissionSpec,
 )
 from app.models.principal import PrincipalProfile
+from app.providers.languages import language_name
 from app.providers.llm.base import LLMProvider, Message
 
 from . import prompts
 from .context_manager import profile_context
+
+
+def set_language(spec: MissionSpec, language: str | None) -> None:
+    """The language the agent must speak throughout, or None to adapt to the other side."""
+    c = spec.communication
+    c.spoken_language = language_name(language)
+    if c.spoken_language:
+        c.languages = [c.spoken_language] + [x for x in c.languages if x != c.spoken_language]
 
 
 def _post_validate(result: ExtractionResult, req: ExtractRequest | None = None) -> ExtractionResult:
@@ -26,6 +35,8 @@ def _post_validate(result: ExtractionResult, req: ExtractRequest | None = None) 
             spec.communication.languages = req.languages
         if req.tone:
             spec.communication.tone = req.tone
+    chosen = language_name(req.spoken_language) if req else None
+    set_language(spec, chosen or spec.communication.spoken_language)
 
     # A target that sits on the wrong side of its own hard limit is a conflict.
     for t in spec.targets:
@@ -66,6 +77,7 @@ async def extract(llm: LLMProvider, req: ExtractRequest, profile: PrincipalProfi
     hints = {k: v for k, v in {
         "counterparty_type": req.counterparty_type,
         "languages": req.languages,
+        "spoken_language": req.spoken_language,
         "tone": req.tone,
     }.items() if v}
     user = (
@@ -95,4 +107,6 @@ async def refine(llm: LLMProvider, spec: MissionSpec, raw_input: str,
         [Message("system", prompts.EXTRACTION + "\n\n" + prompts.REFINE), Message("user", user)],
         task="refine", role="extraction", temperature=0.1,
     )
+    if spec.communication.spoken_language:  # chosen already; an answer about money can't undo it
+        result.spec.communication.spoken_language = spec.communication.spoken_language
     return _post_validate(result)

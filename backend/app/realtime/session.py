@@ -25,6 +25,7 @@ from app.models.conversation import (
     Conversation,
     ConversationMode,
     ConversationState,
+    NegotiationState,
     can_transition,
 )
 from app.models.engine import TurnPlan
@@ -71,6 +72,10 @@ GROUP_DIRECTIVE = (
     "talk to: they expect a reply from you.\n"
     "Otherwise (people talking to each other, another topic, a goodbye to the room) set "
     "hold=true and response_text=\"\", and never comment on that conversation.")
+NEWCOMER_DIRECTIVE = (
+    "Someone new has joined and you have just introduced yourself and said the conversation is "
+    "transcribed. Don't repeat that or mention the rehearsal. Say in one or two sentences why "
+    "you're here, then let them speak.")
 TAKEOVER_RE = re.compile(r"\b(take over|let me (talk|speak|handle))\b", re.IGNORECASE)
 # Only a bare command pauses ("pause", "stop now", "wait a moment"); "Stop, don't mention X"
 # is a nudge.
@@ -97,7 +102,7 @@ WRAP_UP_DIRECTIVE = (
     "and that the principal will follow up. Make no new offers. Set end_conversation=true.")
 _SAYS_AI = re.compile(r"\b(ai|a\.i\.|artificial intelligence)\b|ಎಐ|एआई|ஏஐ|ఏఐ", re.IGNORECASE)
 # Sakhi as written in the scripts an opening may use.
-_SAKHI_SCRIPTS = ("सखी", "सखि", "ಸಖಿ", "சகி", "సఖి", "সখী", "സഖി", "સખી", "ਸਖੀ")
+_SAKHI_SCRIPTS = ("सखी", "सखि", "ಸಖಿ", "சகி", "సఖి", "সখী", "ସଖୀ", "ସାଖୀ", "ସାଖି", "സഖി", "સખી", "ਸਖੀ")
 
 
 def _names_agent(opening: str, name: str) -> bool:
@@ -155,8 +160,11 @@ class LiveSession:
         self.stt: STTStream | None = None
         self.stt_task: asyncio.Task | None = None
         self.stt_retry_at = 0.0
+        self.deaf = False
+        self._hearing_failed_at: float | None = None
         self.speaking_turn: str | None = None
         self.report_task: asyncio.Task | None = None
+        self.finish_done = False
         self._persist_lock = asyncio.Lock()
         self._bg: set[asyncio.Task] = set()
         self.voice_enabled = conv.voice_enabled and c.voice_available
@@ -179,6 +187,55 @@ class LiveSession:
         self._spec_agent: asyncio.Task | None = None
         self._prerender: AudioBuffer | None = None
         self._heard_at: float | None = None  # when the latest line finished playing
+
+    # ---- rehearsal (meetings): alone with her, the principal plays the other side ---------
+    def _real_start(self) -> int:
+        """Index of the line where others joined and the real conversation began (or 0)."""
+        return next((i + 1 for i in range(len(self.events) - 1, -1, -1)
+                     if self.events[i].meta.get("real_start")), 0) if self.meet else 0
+
+    @property
+    def live_events(self) -> list[TranscriptEvent]:
+        """What counts: everything, or what followed a rehearsal."""
+        return self.events[self._real_start():]
+
+    async def check_company(self) -> None:
+        """Someone else has joined a rehearsal: start afresh, and tell them who she is."""
+        if self.handed_off or self.superseded or self.state in (S.completed, S.failed):
+            return
+        if not self._real_start() and self.room.met_others and any(
+                e.meta.get("rehearsal") for e in self.events):
+            await self._cancel_task()
+            self._drop_speculation()
+            if self._state_task:
+                self._state_task.cancel()
+                self._state_task = None
+            for a in self.approvals.values():
+                if a.status == ApprovalStatus.pending:
+                    a.status = ApprovalStatus.rejected
+                    self._bg_task(self._save_approval(a))
+                    await self.emit({"type": "approval.resolved",
+                                     "approval": a.model_dump(mode="json")})
+            # Nothing said or granted while rehearsing carries over, only your typed guidance.
+            self.pending_plans.clear()
+            self.approved_disclosures.clear()
+            self.authorised_amounts.clear()
+            self.instructions = [(i, t) for i, t in self.instructions if i is not None]
+            self.commitment_approved = False
+            self.negotiation = NegotiationState()
+            self._needs_reply, self.respond_after_speech = False, None
+            await self.system("Others joined. What came before was a rehearsal and doesn't count.",
+                              real_start=True)
+            await self.emit_negotiation()
+            await self._persist()
+        if self._intro_due() and not (self.paused or self.takeover_active) and not (
+                self.task and not self.task.done()):
+            self.schedule(self._introduce(NEWCOMER_DIRECTIVE), kind="agent")
+
+    def _intro_due(self) -> bool:
+        """After a rehearsal, the people who joined haven't been told who she is yet."""
+        return bool(self._real_start()) and not any(
+            e.kind == EventKind.speech and e.speaker == Speaker.agent for e in self.live_events)
 
     # ---- plumbing ------------------------------------------------------------------------
     @property
@@ -542,7 +599,7 @@ class LiveSession:
     # ---- google meet ---------------------------------------------------------------------
     def _meeting_age(self) -> float:
         at = self.conv.meet_started_at
-        return (utcnow() - at).total_seconds() if at else 0.0
+        return ((self.conv.ended_at or utcnow()) - at).total_seconds() if at else 0.0
 
     def past_cap(self) -> bool:
         """A hard stop that also counts pauses: a bot in a meeting costs money."""
@@ -609,29 +666,44 @@ class LiveSession:
         await self.channel.prepare(self)
         self.mission.status = MissionStatus.active
         self._bg_task(self._save_mission())
-        await self.system("Sakhi joined the meeting")
+        await self.system("Sakhi joined the meeting", **(
+            {"rehearsal": True} if self.room.rehearsing else {}))
+        await self._introduce(
+            "You have just introduced yourself and said the conversation is "
+            "transcribed. Don't repeat that. In one or two sentences say why you're "
+            "here, then let them speak. You joined a meeting: don't say you are "
+            "calling or thank them for the call.")
+
+    async def _introduce(self, then: str) -> None:
         field = next((f for f in (self.profile.field(k) for k in ("preferred_name", "full_name"))
                       if f and f.value and f.disclosure.value in ("always", "relevant")), None)
         who = field.value if field and field.value else None
         langs = self.spec.communication.languages
-        lang = self.spec.counterparty.preferred_language or (langs[0] if langs else "English")
+        lang = (self.spec.communication.spoken_language
+                or self.spec.counterparty.preferred_language
+                or (langs[0] if langs else "English"))
         line, spoken, en = introduction(agent_name(self.spec), who, lang)
         self.turn_no += 1
         await self.speak(Speaker.agent, line, spoken, en=en)
-        await self.run_agent_turn(
-            directive="You have just introduced yourself and said the conversation is "
-                      "transcribed. Don't repeat that. In one or two sentences say why you're "
-                      "here, then let them speak. You joined a meeting: don't say you are "
-                      "calling or thank them for the call.")
+        await self.run_agent_turn(directive=then)
 
     def _meet_context(self) -> str | None:
         if not self.meet:
             return None
+        if self.room.rehearsing:
+            return (f"People here: {self.room.principal}, alone with you. The principal is "
+                    "rehearsing and plays the other side: talk to them exactly as you would to "
+                    "the person you came for. Treat what they say as that person's words, and "
+                    "never say you are waiting for someone else.")
         people = [f"{n} (matches the principal's name)" if self.room.is_principal(n) else n
                   for n in self.room.present.values()]
         return ("People here: " + (", ".join(people) or "unknown") + ". " + (
             "Several people: speak only when it's for you, and keep it short."
-            if self.room.group else "One other person: an ordinary conversation."))
+            if self.room.group else "One other person: "
+            + ("the principal; the others have left. Answer them briefly and don't negotiate "
+               "with them." if people and self.room.is_principal(
+                   next(iter(self.room.present.values())))
+               else "an ordinary conversation.")))
 
     async def poll_room(self) -> None:
         before = list(self.room.present.values())
@@ -652,6 +724,8 @@ class LiveSession:
         meta = {"speaker_name": name or "Someone", "group": self.room.group}
         if self.room.is_principal(name):
             return Speaker.user, meta | {"in_meeting": True}
+        if self.room.rehearsing:
+            meta["rehearsal"] = True
         return Speaker.counterparty, meta
 
     async def _meeting_line(self, event: TranscriptEvent, after_own: bool) -> None:
@@ -762,20 +836,21 @@ class LiveSession:
         await self._cancel_task()
         await self._close_stt()
         self.paused = False
-        await self.set_state(S.failed if failed else S.completed)
         self.conv.ended_at = utcnow()
+        await self.set_state(S.failed if failed else S.completed)
         await self.channel.close(self)
         await self.system(reason)
         await self._persist()
         self.mission.status = MissionStatus.failed if failed else MissionStatus.completed
         await self._save_mission()
         self.report_task = asyncio.create_task(self._generate_report())
+        self.finish_done = True
 
     async def _generate_report(self) -> None:
         await self.emit({"type": "report.pending"})
         try:
             report = await outcome_analyzer.analyze(self.llm, self.conv.id, self.spec,
-                                                    self.negotiation, self.events)
+                                                    self.negotiation, self.live_events)
             if self.meet:
                 report.meeting = MeetingSummary(people=list(self.room.seen),
                                                 duration_seconds=int(self._meeting_age()))
@@ -791,7 +866,7 @@ class LiveSession:
     def _inputs(self, directive: str | None, is_opening: bool = False,
                 allow_hold: bool = False) -> TurnInputs:
         return TurnInputs(spec=self.spec, brief=self.mission.brief, profile=self.profile,
-                          negotiation=self.negotiation, events=self.events,
+                          negotiation=self.negotiation, events=self.live_events,
                           new_instructions=[t for i, t in self.instructions
                                             if i in self.queued_nudges],
                           standing_instructions=[t for i, t in self.instructions
@@ -806,7 +881,7 @@ class LiveSession:
     def _start_state_update(self, agent_line: str | None = None,
                             language: str | None = None) -> None:
         """Update the negotiation notes for the latest exchange while the line is spoken."""
-        events = list(self.events)
+        events = list(self.live_events)
         if agent_line:
             events.append(TranscriptEvent(conversation_id=self.conv.id, speaker=Speaker.agent,
                                           text=agent_line, language=language))
@@ -930,6 +1005,9 @@ class LiveSession:
         if self.out_of_time and not is_opening:
             directive, allow_hold = WRAP_UP_DIRECTIVE, False
             self._wrapping = True
+        if self._intro_due():  # never a word to newcomers before they know who she is
+            await self._introduce(NEWCOMER_DIRECTIVE)
+            return
         self.respond_after_speech = None
         self._turn_args = (directive, allow_hold)
         plain = directive is None and not is_opening and not allow_hold
@@ -1313,11 +1391,13 @@ class LiveSession:
             if time.monotonic() < self.stt_retry_at:
                 return
             try:
-                lang = self.spec.counterparty.preferred_language
-                self.stt = await self.c.stt.open_stream(to_code(lang, "auto") if lang else "auto")
+                # Always detect: measured as accurate as a fixed language in all 11, and it
+                # keeps English said in between as English (so amounts stay readable).
+                self.stt = await self.c.stt.open_stream("auto")
             except AppError as e:
                 self.stt_retry_at = time.monotonic() + 5
                 await self.error(e)
+                await self._cant_hear()
                 return
             self.stt_task = asyncio.create_task(self._stt_loop(self.stt))
         await self.stt.send_pcm(pcm)
@@ -1329,6 +1409,11 @@ class LiveSession:
                 uid = partial_ids.setdefault(ev.utterance, f"utt-{time.time_ns()}")
                 if self.handed_off or self.superseded:
                     return
+                if ev.type in ("partial", "final") and ev.text.strip():
+                    self._hearing_failed_at = None
+                    if self.deaf:
+                        self.deaf = False
+                        await self.system("Sakhi can hear the meeting again.")
                 if ev.type == "partial" and ev.text.strip():
                     self.channel.heard_speech(self)
                     self._utt_start.setdefault(uid, time.time())
@@ -1345,11 +1430,21 @@ class LiveSession:
                     await self.error(AppError(ErrorKind.speech_failed, ev.error or "STT error",
                                               provider="Sarvam", retryable=True))
                     if ev.fatal:
+                        await self._cant_hear()
                         break
         finally:
             if self.stt is stream:
                 self.stt = None
                 self.stt_retry_at = time.monotonic() + 1.5
+
+    async def _cant_hear(self) -> None:
+        """Two failures close together are an outage: say so where the follower can see it."""
+        now, before = time.monotonic(), self._hearing_failed_at
+        self._hearing_failed_at = now
+        if self.meet and not self.deaf and before is not None and now - before < 30:
+            self.deaf = True
+            await self.system("Sakhi can't hear the meeting right now. She keeps trying; you can "
+                              "steer her with nudges.")
 
     async def _close_stt(self) -> None:
         if self.stt:

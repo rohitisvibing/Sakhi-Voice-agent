@@ -1,11 +1,19 @@
 """Supabase (PostgreSQL) repository using the service-role key, server-side only."""
 
+import asyncio
+
 from supabase import AsyncClient, acreate_client
 
 from app.core.config import Settings
 from app.models.billing import Subscription
 from app.models.common import utcnow
-from app.models.conversation import Approval, Conversation, ConversationMode, Recipient
+from app.models.conversation import (
+    Approval,
+    Conversation,
+    ConversationMode,
+    MeetStatus,
+    meet_forward,
+)
 from app.models.mission import AgentTemplate, Mission
 from app.models.principal import PrincipalProfile, ProfileField
 from app.models.report import OutcomeReport
@@ -19,15 +27,16 @@ def _j(model) -> dict:
 
 
 _PHONE_COLUMNS = ("recipient_name", "recipient_phone", "call_sid", "call_status")
+_MEET_COLUMNS = ("meet_url", "meet_bot_id", "meet_status", "meet_principal_name",
+                 "meet_started_at", "meet_epoch", "meet_checkpoint")
 
 
 def _conv_row(conv: Conversation) -> dict:
-    """Phone columns are only written for phone calls, so other conversations keep working
-    on a database that hasn't had the phone-calls migration yet."""
+    """Meet columns are only written for meetings, so other conversations keep working on a
+    database that hasn't had the migration yet. Phone columns are history: never written."""
     row = _j(conv)
-    if conv.mode != ConversationMode.phone:
-        for k in _PHONE_COLUMNS:
-            row.pop(k, None)
+    for k in _PHONE_COLUMNS + (() if conv.mode == ConversationMode.meet else _MEET_COLUMNS):
+        row.pop(k, None)
     return row
 
 
@@ -49,13 +58,14 @@ class SupabaseRepository(Repository):
 
     # profiles ------------------------------------------------------------------------
     async def get_profile(self, principal_id):
-        res = await (await self._t("principals")).select("*").eq("id", principal_id) \
-            .limit(1).execute()
+        # Loaded on every request: ask for both at once.
+        res, fields = await asyncio.gather(
+            (await self._t("principals")).select("*").eq("id", principal_id).limit(1).execute(),
+            (await self._t("profile_fields")).select("*")
+            .eq("principal_id", principal_id).order("position").execute())
         if not res.data:
             return None
         row = res.data[0]
-        fields = await (await self._t("profile_fields")).select("*") \
-            .eq("principal_id", principal_id).order("position").execute()
         return PrincipalProfile(
             id=row["id"], preferred_languages=row.get("preferred_languages") or [],
             communication_preferences=row.get("communication_preferences"),
@@ -127,7 +137,19 @@ class SupabaseRepository(Repository):
 
     # conversations -------------------------------------------------------------------
     async def save_conversation(self, conv):
-        await (await self._t("conversations")).upsert(_conv_row(conv)).execute()
+        row = _conv_row(conv)
+        if conv.mode == ConversationMode.meet:
+            # Fenced by the lease; status and bot id are only written one field at a time.
+            res = await (await self._t("conversations")).update(
+                {k: v for k, v in row.items()
+                 if k not in ("id", "meet_status", "meet_bot_id", "meet_epoch")}
+                | {"meet_checkpoint": conv.meet_checkpoint}) \
+                .eq("id", conv.id).eq("meet_epoch", conv.meet_epoch).execute()
+            if res.data or conv.meet_epoch > 0:
+                return conv
+            await (await self._t("conversations")).insert(row).execute()
+            return conv
+        await (await self._t("conversations")).upsert(row).execute()
         return conv
 
     async def get_conversation(self, conversation_id):
@@ -163,39 +185,55 @@ class SupabaseRepository(Repository):
         return [TranscriptEvent.model_validate(r) for r in res.data]
 
     # phone calls -----------------------------------------------------------------------
-    async def find_conversation_by_call(self, call_sid):
-        res = await (await self._t("conversations")).select("*").eq("call_sid", call_sid) \
-            .limit(1).execute()
-        return Conversation.model_validate(res.data[0]) if res.data else None
+    async def claim_join(self, conversation_id):
+        res = await (await self._t("conversations")).update({"meet_status": "joining"}) \
+            .eq("id", conversation_id).eq("meet_status", "preparing").execute()
+        return bool(res.data)
 
-    async def recent_recipients(self, principal_id, limit=20):
-        res = await (await self._t("conversations")) \
-            .select("recipient_name, recipient_phone, created_at, missions!inner(principal_id)") \
-            .eq("missions.principal_id", principal_id).eq("mode", "phone") \
-            .not_.is_("recipient_phone", "null") \
-            .order("created_at", desc=True).limit(100).execute()
-        seen, out = set(), []
-        for r in res.data:
-            phone = r.get("recipient_phone")
-            if phone and phone not in seen:
-                seen.add(phone)
-                out.append(Recipient(name=r.get("recipient_name") or phone, phone=phone))
-        return out[:limit]
+    async def claim_meeting(self, conversation_id):
+        for _ in range(5):
+            cur = await (await self._t("conversations")).select("meet_epoch, state") \
+                .eq("id", conversation_id).limit(1).execute()
+            if not cur.data or cur.data[0]["state"] in ("completed", "failed"):
+                return None
+            n = int(cur.data[0]["meet_epoch"] or 0)
+            res = await (await self._t("conversations")).update({"meet_epoch": n + 1}) \
+                .eq("id", conversation_id).eq("meet_epoch", n) \
+                .not_.in_("state", ["completed", "failed"]).execute()
+            if res.data:
+                return n + 1
+        return None
+
+    async def update_meet(self, conversation_id, **fields):
+        row = {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in fields.items()}
+        await (await self._t("conversations")).update(row).eq("id", conversation_id).execute()
+
+    async def set_meet_status(self, conversation_id, status):
+        before = [s.value for s in MeetStatus if meet_forward(s.value, MeetStatus(status))]
+        res = await (await self._t("conversations")).update({"meet_status": status}) \
+            .eq("id", conversation_id).in_("meet_status", before).execute()
+        return bool(res.data)
+
+    async def add_meet_event(self, event):
+        await (await self._t("meet_events")).upsert(event, on_conflict="id",
+                                                    ignore_duplicates=True).execute()
+
+    async def meet_events_since(self, conversation_id, seq):
+        res = await (await self._t("meet_events")).select("*") \
+            .eq("conversation_id", conversation_id).gt("seq", seq).order("seq").execute()
+        return res.data
 
     async def add_call_command(self, conversation_id, type, payload):
         await (await self._t("call_commands")).insert(
             {"conversation_id": conversation_id, "type": type, "payload": payload}).execute()
 
     async def take_call_commands(self, conversation_id):
-        t = await self._t("call_commands")
-        res = await t.select("*").eq("conversation_id", conversation_id) \
-            .is_("consumed_at", "null").order("created_at").execute()
-        if not res.data:
-            return []
-        ids = [r["id"] for r in res.data]
-        await (await self._t("call_commands")).update({"consumed_at": utcnow().isoformat()}) \
-            .in_("id", ids).execute()
-        return [{"type": r["type"], "payload": r.get("payload") or {}} for r in res.data]
+        # One statement, so two servers can never both run a command.
+        res = await (await self._t("call_commands")) \
+            .update({"consumed_at": utcnow().isoformat()}) \
+            .eq("conversation_id", conversation_id).is_("consumed_at", "null").execute()
+        rows = sorted(res.data, key=lambda r: r["created_at"])
+        return [{"type": r["type"], "payload": r.get("payload") or {}} for r in rows]
 
     async def save_approval(self, approval):
         row = _j(approval)

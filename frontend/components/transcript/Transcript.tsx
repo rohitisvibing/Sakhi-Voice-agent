@@ -73,6 +73,7 @@ const Row = memo(function Row({
   highlighted,
   onJump,
   english,
+  showNames,
 }: {
   e: TranscriptEvent;
   counterpartyLabel: string;
@@ -80,6 +81,7 @@ const Row = memo(function Row({
   highlighted: boolean;
   onJump: (id: string) => void;
   english: boolean;
+  showNames: boolean;
 }) {
   const interrupted = Boolean(e.meta?.interrupted);
   // Created once per line, so the reveal doesn't restart when the row re-renders.
@@ -130,7 +132,8 @@ const Row = memo(function Row({
 
   const isAgent = e.speaker === "agent";
   const isThem = e.speaker === "counterparty";
-  const name = isThem ? counterpartyLabel : SPEAKER[e.speaker];
+  const said = typeof e.meta?.speaker_name === "string" ? e.meta.speaker_name : null;
+  const name = said ?? (isThem ? counterpartyLabel : showNames && isAgent ? "Sakhi" : SPEAKER[e.speaker]);
   const nudged = Array.isArray(e.meta?.nudges) && (e.meta.nudges as string[]).length > 0;
   return (
     <li className={cn("group flex py-2.5", isAgent ? "justify-start" : "justify-end")} data-event-id={e.id}>
@@ -143,6 +146,11 @@ const Row = memo(function Row({
           highlighted && "bg-aurora-soft",
         )}
       >
+        {showNames && (
+          <p aria-hidden className={cn("text-meta text-ink-3", !isAgent && "text-right")}>
+            {name}
+          </p>
+        )}
         <p
           lang={e.language && !/^en/i.test(e.language) ? e.language.slice(0, 2).toLowerCase() : undefined}
           className={cn("break-words text-lead leading-relaxed", isThem ? "text-ember/95" : "text-ink")}
@@ -179,6 +187,7 @@ export function Transcript({
   progressFor,
   activity,
   english = true,
+  showNames = false,
   className,
 }: {
   events: TranscriptEvent[];
@@ -187,6 +196,7 @@ export function Transcript({
   progressFor: (e: TranscriptEvent) => ProgressFn | null;
   activity: Activity | null;
   english?: boolean;
+  showNames?: boolean;
   className?: string;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -208,7 +218,9 @@ export function Transcript({
       el.scrollTop = el.scrollHeight;
       lastTop = el.scrollTop;
     };
-    const ro = new ResizeObserver(stick);
+    // In the floating window, observe with that window's own clock.
+    const view = el.ownerDocument.defaultView ?? window;
+    const ro = new (view as typeof globalThis & Window).ResizeObserver(stick);
     ro.observe(content);
     ro.observe(el);
     const onScroll = () => {
@@ -247,7 +259,7 @@ export function Transcript({
           ) : (
             <ul className="pb-2">
               {events.map((e) => (
-                <Row key={e.id} e={e} counterpartyLabel={counterpartyLabel} progressFor={progressFor} highlighted={highlight === e.id} onJump={jump} english={english} />
+                <Row key={e.id} e={e} counterpartyLabel={counterpartyLabel} progressFor={progressFor} highlighted={highlight === e.id} onJump={jump} english={english} showNames={showNames} />
               ))}
               {partials.map((p) => (
                 <li key={p.id} className="flex justify-end py-2.5">

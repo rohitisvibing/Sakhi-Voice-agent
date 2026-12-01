@@ -37,6 +37,10 @@ def _post_validate(result: ExtractionResult, req: ExtractRequest | None = None) 
             if msg not in result.conflicts:
                 result.conflicts.append(msg)
 
+    # Retired with phone menus; a model may still pick it.
+    spec.approval_requirements = [a for a in spec.approval_requirements
+                                  if a.kind != ApprovalKind.ivr_choice]
+
     # Final commitments always need the principal.
     if not any(a.kind == ApprovalKind.final_commitment for a in spec.approval_requirements):
         spec.approval_requirements.append(ApprovalRequirement(

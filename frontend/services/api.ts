@@ -12,7 +12,6 @@ import type {
   MissionSummary,
   OutcomeReport,
   PrincipalProfile,
-  Recipient,
 } from "@/types/api";
 import { accessToken, supabase } from "@/lib/supabase";
 import { openPaywall } from "@/lib/paywall";
@@ -110,13 +109,13 @@ export const api = {
   approve: (id: string) => request<Mission>(`/api/missions/${id}/approve`, { method: "POST" }),
   prepare: (id: string) => request<Mission>(`/api/missions/${id}/prepare`, { method: "POST" }),
   deleteMission: (id: string) => request<void>(`/api/missions/${id}`, { method: "DELETE" }),
-  createConversation: (mission_id: string, mode: ConversationMode, voice_enabled = true, recipient?: Recipient) =>
+  createConversation: (mission_id: string, mode: ConversationMode, voice_enabled = true, meet?: { meet_url: string; meet_principal_name?: string }) =>
     request<Conversation>("/api/conversations", {
       method: "POST",
-      body: json({ mission_id, mode, voice_enabled, recipient }),
+      body: json({ mission_id, mode, voice_enabled, ...meet }),
     }),
-  dial: (id: string) => request<Conversation>(`/api/conversations/${id}/dial`, { method: "POST", body: json({ confirm: true }) }),
-  recentRecipients: () => request<Recipient[]>("/api/recipients/recent"),
+  join: (id: string) => request<Conversation>(`/api/conversations/${id}/join`, { method: "POST", body: json({ confirm: true }) }),
+  leave: (id: string) => request<Conversation>(`/api/conversations/${id}/leave`, { method: "POST" }),
   conversation: (id: string) => request<ConversationDetail>(`/api/conversations/${id}`),
   report: (id: string) => request<OutcomeReport>(`/api/conversations/${id}/report`),
 };

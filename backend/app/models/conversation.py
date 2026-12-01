@@ -4,7 +4,7 @@ import re
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import Field, field_validator
+from pydantic import Field
 
 from .common import Schema, new_id, utcnow
 from .mission import ApprovalKind
@@ -61,62 +61,43 @@ def is_live(state: ConversationState) -> bool:
 class ConversationMode(StrEnum):
     simulated = "simulated"   # LLM role-plays the counterparty
     live = "live"             # a real person speaks through the browser microphone
-    phone = "phone"           # Sakhi places a phone call (Exotel) and talks to the callee
+    meet = "meet"             # Sakhi joins a Google Meet
+    phone = "phone"           # retired: past phone calls stay readable, none can be created
 
 
-class CallStatus(StrEnum):
-    """Where a phone call is, as the principal sees it."""
+class MeetStatus(StrEnum):
+    """Where Sakhi is, as the principal sees it."""
 
     preparing = "preparing"
-    initiating = "initiating"
-    ringing = "ringing"
-    connected = "connected"
-    in_conversation = "in_conversation"
-    navigating_ivr = "navigating_ivr"
-    completed = "completed"
+    joining = "joining"
+    waiting = "waiting"        # in the waiting room: someone has to admit her
+    in_meeting = "in_meeting"
+    left = "left"
+    denied = "denied"
+    blocked = "blocked"        # Google refused the bot
     failed = "failed"
-    busy = "busy"
-    no_answer = "no_answer"
 
 
-CALL_ACTIVE = {CallStatus.initiating, CallStatus.ringing, CallStatus.connected,
-               CallStatus.in_conversation, CallStatus.navigating_ivr}
-CALL_ENDED = {CallStatus.completed, CallStatus.failed, CallStatus.busy, CallStatus.no_answer}
+MEET_ENDED = {MeetStatus.left, MeetStatus.denied, MeetStatus.blocked, MeetStatus.failed}
+MEET_RANK = {MeetStatus.preparing: 0, MeetStatus.joining: 1, MeetStatus.waiting: 2,
+             MeetStatus.in_meeting: 3}
 
 
-def normalize_phone(raw: str, default_country: str = "91") -> str:
-    """E.164 (+919876543210) from what people type: spaces, dashes, a leading 0 or 91."""
-    digits = re.sub(r"[^\d+]", "", raw or "")
-    if digits.startswith("+"):
-        num = "+" + re.sub(r"\D", "", digits[1:])
-    else:
-        d = re.sub(r"\D", "", digits).lstrip("0")
-        if len(d) == 10:
-            num = f"+{default_country}{d}"
-        elif len(d) == 12 and d.startswith(default_country):
-            num = f"+{d}"
-        else:
-            num = f"+{d}"
-    if not re.fullmatch(r"\+\d{8,15}", num):
-        raise ValueError("Enter a full phone number, like 98765 43210.")
-    if num.startswith("+91") and not re.fullmatch(r"\+91[6-9]\d{9}", num):
-        raise ValueError("Indian mobile numbers have 10 digits and start with 6-9.")
-    return num
+def meet_forward(current: str | None, new: MeetStatus) -> bool:
+    """Status only moves forward; an ended meeting stays ended."""
+    if current in set(MEET_ENDED):
+        return False
+    if new in MEET_ENDED:
+        return True
+    return MEET_RANK[new] > MEET_RANK.get(MeetStatus(current), 0) if current else True
 
 
-class Recipient(Schema):
-    name: str = Field(min_length=1, max_length=80)
-    phone: str
-
-    @field_validator("name")
-    @classmethod
-    def _name(cls, v: str) -> str:
-        return v.strip()
-
-    @field_validator("phone")
-    @classmethod
-    def _phone(cls, v: str) -> str:
-        return normalize_phone(v)
+def normalize_meet_url(raw: str | None) -> str:
+    m = re.fullmatch(r"(?:https://)?meet\.google\.com/([a-z]{3}-[a-z]{4}-[a-z]{3})/?(?:\?[^#]*)?",
+                     (raw or "").strip(), re.IGNORECASE)
+    if not m:
+        raise ValueError("Paste a Google Meet link, like https://meet.google.com/abc-defg-hij.")
+    return f"https://meet.google.com/{m.group(1).lower()}"
 
 
 class Offer(Schema):
@@ -140,8 +121,6 @@ class NegotiationState(Schema):
     next_action: str | None = None
     approval_required: bool = False
     objective_met: bool = False
-    ivr_path: list[str] = Field(default_factory=list,
-                                description="Keys pressed in phone menus, e.g. '2: Billing'")
     summary: str = ""
 
 
@@ -182,11 +161,19 @@ class Conversation(Schema):
     negotiation: NegotiationState = Field(default_factory=NegotiationState)
     voice_enabled: bool = True
     talk_seconds: int = 0  # metered while the call is live (billing)
-    # Phone mode only (Exotel): who is called, and where the call is.
+    # Past phone calls (retired); read, never written.
     recipient_name: str | None = None
     recipient_phone: str | None = None
     call_sid: str | None = None
-    call_status: CallStatus | None = None
+    call_status: str | None = None
+    # Google Meet.
+    meet_url: str | None = None
+    meet_bot_id: str | None = None
+    meet_status: str | None = None
+    meet_principal_name: str | None = None
+    meet_started_at: datetime | None = None
+    meet_epoch: int = 0
+    meet_checkpoint: dict | None = Field(default=None, exclude=True)  # never sent to a browser
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
     ended_at: datetime | None = None
@@ -196,4 +183,5 @@ class CreateConversation(Schema):
     mission_id: str
     mode: ConversationMode = ConversationMode.simulated
     voice_enabled: bool = True
-    recipient: Recipient | None = None  # required for phone mode
+    meet_url: str | None = None  # required for meet mode
+    meet_principal_name: str | None = Field(default=None, max_length=80)

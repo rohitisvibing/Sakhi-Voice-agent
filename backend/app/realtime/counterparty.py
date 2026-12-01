@@ -5,8 +5,8 @@ after the agent finishes speaking and how counterparty speech arrives.
 
 - SimulatedChannel: an LLM persona replies (practice mode, no telephony).
 - BrowserMicChannel: a real person speaks into the browser microphone (live mode).
-- PhoneChannel (phone.py): a phone call through Exotel; same STT/TTS pipeline, the call's
-  audio instead of the browser's.
+- MeetChannel (meet_channel.py): a Google Meet; same STT/TTS pipeline, the meeting's audio
+  instead of the browser's.
 """
 
 from abc import ABC, abstractmethod
@@ -27,14 +27,11 @@ class CounterpartyChannel(ABC):
     async def play(self, session: "LiveSession", event, voice) -> None:
         raise NotImplementedError
 
-    async def press(self, session: "LiveSession", digits: str) -> None:
-        """Keypad tones (phone only)."""
-
     def heard_speech(self, session: "LiveSession", final: bool = False) -> None:
         """The other side said something (a partial transcript, or a `final` one)."""
 
     async def close(self, session: "LiveSession") -> None:
-        """The conversation is over (a phone channel hangs up)."""
+        """The conversation is over (a meeting channel leaves)."""
 
     @abstractmethod
     async def prepare(self, session: "LiveSession") -> None: ...

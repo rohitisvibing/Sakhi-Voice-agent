@@ -8,11 +8,12 @@ from app.core.errors import AppError, ErrorKind
 from app.models.common import Schema
 from app.models.conversation import (
     Approval,
-    CallStatus,
     Conversation,
     ConversationMode,
     ConversationState,
     CreateConversation,
+    MeetStatus,
+    normalize_meet_url,
 )
 from app.models.mission import Mission, MissionStatus
 from app.models.report import OutcomeReport
@@ -36,21 +37,23 @@ async def create(body: CreateConversation, pid: Principal) -> Conversation:
     m = await owned_mission(c, body.mission_id, pid)
     if m.status not in (MissionStatus.prepared, MissionStatus.active, MissionStatus.completed):
         raise AppError(ErrorKind.invalid_state, "Prepare the agent before starting.")
-    phone = body.mode == ConversationMode.phone
-    if phone:
-        if not (c.settings.phone_available and c.telephony is not None):
-            raise AppError(ErrorKind.missing_key, "Phone calls aren't set up on this server yet.")
-        if not c.voice_available:
-            raise AppError(ErrorKind.missing_key, "Phone calls need speech (a Sarvam key).")
-        if body.recipient is None:
-            raise AppError(ErrorKind.invalid_state, "Choose who Sakhi should call.")
+    if body.mode == ConversationMode.phone:
+        raise AppError(ErrorKind.invalid_state, "Phone calls are no longer available.")
+    meet, url = body.mode == ConversationMode.meet, None
+    if meet:
+        if not (c.settings.meet_configured and c.meet is not None and c.voice_available):
+            raise AppError(ErrorKind.missing_key, "Google Meet isn't set up on this server yet.")
+        try:
+            url = normalize_meet_url(body.meet_url)
+        except ValueError as e:
+            raise AppError(ErrorKind.invalid_state, str(e)) from e
     await check_daily_limit(c, pid, "conversations")
     await billing.check_can_start_call(c, m)
     conv = Conversation(mission_id=m.id, mode=body.mode, state=ConversationState.ready,
-                        voice_enabled=phone or (body.voice_enabled and c.voice_available))
-    if phone and body.recipient:
-        conv.recipient_name, conv.recipient_phone = body.recipient.name, body.recipient.phone
-        conv.call_status = CallStatus.preparing
+                        voice_enabled=meet or (body.voice_enabled and c.voice_available))
+    if meet:
+        conv.meet_url, conv.meet_status = url, MeetStatus.preparing
+        conv.meet_principal_name = (body.meet_principal_name or "").strip() or None
     return await c.repo.save_conversation(conv)
 
 

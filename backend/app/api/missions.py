@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter
 
 from app.api.ownership import owned_mission
@@ -74,9 +76,9 @@ async def list_missions(pid: Principal) -> list[MissionSummary]:
 @router.post("/missions/extract", response_model=Mission)
 async def extract(body: ExtractRequest, pid: Principal) -> Mission:
     c = get_container()
-    await check_daily_limit(c, pid, "missions")
-    is_trial = await billing.can_create_mission(c, pid)
-    profile = await load_profile(pid)
+    _, is_trial, profile = await asyncio.gather(
+        check_daily_limit(c, pid, "missions"), billing.can_create_mission(c, pid),
+        load_profile(pid))
     result = await objective_engine.extract(c.llm, body, profile)
     mission = Mission(principal_id=profile.id, raw_input=body.text, spec=result.spec,
                       extraction=result, agent_type=_agent_type(body.text),

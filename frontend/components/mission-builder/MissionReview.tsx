@@ -305,7 +305,7 @@ export function MissionReview({ id }: { id: string }) {
                           onChange={(e) => set("approval_requirements", spec.approval_requirements.map((x, j) => (j === i ? { ...x, kind: e.target.value as ApprovalKind } : x)))}
                           className="h-9 rounded-lg bg-surface px-2 text-meta text-ink-2 ring-1 ring-line"
                         >
-                          {(Object.keys(APPROVAL_LABEL) as ApprovalKind[]).map((k) => (
+                          {(Object.keys(APPROVAL_LABEL) as ApprovalKind[]).filter((k) => k !== "ivr_choice" || a.kind === k).map((k) => (
                             <option key={k} value={k}>
                               {APPROVAL_LABEL[k]}
                             </option>

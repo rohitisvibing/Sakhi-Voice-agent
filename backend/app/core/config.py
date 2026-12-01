@@ -8,6 +8,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
 
 
+RECALL_REGIONS = {"us-east-1", "us-west-2", "eu-central-1", "ap-northeast-1"}
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(ROOT_ENV, ".env"), extra="ignore")
 
@@ -27,6 +30,10 @@ class Settings(BaseSettings):
     llm_timeout_live_s: float = 20.0
     # Someone is watching a loading screen while a draft is written: give up on a hung try sooner.
     llm_timeout_draft_s: float = 30.0
+    # A draft with no first word by now is stalled: a second one starts on another provider.
+    llm_hedge_after_s: float = 4.0
+    llm_hedge_slow_s: float = 15.0  # ...or one that began but is crawling
+    llm_hedge_ignore: str = "anthropic"  # provider the backup avoids (the usual first choice)
 
     # Speech (Sarvam)
     sarvam_api_key: str = ""
@@ -65,19 +72,17 @@ class Settings(BaseSettings):
     plan_price_inr: int = 499
     monthly_talk_minutes: int = 180  # never shown in the UI
     trial_talk_minutes: int = 3      # the free mission's hidden cap, across its calls
-    # Phone calls (Exotel). Off when the keys are unset. Never sent to the browser.
-    exotel_sid: str = ""
-    exotel_api_key: str = ""
-    exotel_api_token: str = ""
-    exotel_subdomain: str = "api.exotel.com"  # api.in.exotel.com for Mumbai-region accounts
-    exotel_caller_id: str = ""  # your ExoPhone
-    telephony_secret: str = ""  # signs the stream and status-callback URLs given to Exotel
+    # Google Meet (Recall.ai). Off when the keys are unset. Never sent to the browser.
+    recall_api_key: str = ""
+    recall_webhook_secret: str = ""
+    recall_region: str = "ap-northeast-1"
+    meet_secret: str = ""        # signs the meeting page's token...
+    telephony_secret: str = ""   # ...or this one, from before Meet replaced phone calls
     public_base_url: str = "https://www.sakhi.buzz"
-    # Calls run inside one Vercel function (300 s cap): Sakhi wraps up before it.
-    exotel_simulate: bool = False  # local testing: no real call, scripts/exotel_sim.py answers
-    phone_call_limit_seconds: int = 240
-    phone_ring_timeout_s: int = 40
-    ivr_pause_ms: int = 500
+    meet_limit_seconds: int = 1800
+    # One server function lives 300 s: the meeting moves to a fresh one in a quiet moment.
+    meet_rollover_s: float = 240.0
+    meet_rollover_max_s: float = 280.0
     text_pacing: bool = True  # text-only mode waits ~reading time between turns
     # Practice mode: compute the next line while the current one is still being spoken.
     speculate: bool = True
@@ -110,13 +115,13 @@ class Settings(BaseSettings):
         return bool(self.razorpay_key_id and self.razorpay_key_secret and self.razorpay_plan_id)
 
     @property
-    def exotel_configured(self) -> bool:
-        return bool(self.exotel_sid and self.exotel_api_key and self.exotel_api_token
-                    and self.exotel_caller_id and self.telephony_secret)
+    def link_secret(self) -> str:
+        return self.meet_secret or self.telephony_secret
 
     @property
-    def phone_available(self) -> bool:
-        return bool(self.telephony_secret) and (self.exotel_configured or self.exotel_simulate)
+    def meet_configured(self) -> bool:
+        return bool(self.recall_api_key and self.recall_webhook_secret and self.link_secret
+                    and self.recall_region in RECALL_REGIONS)
 
     @property
     def db_configured(self) -> bool:

@@ -2,7 +2,13 @@
 
 from app.models.billing import Subscription
 from app.models.common import utcnow
-from app.models.conversation import Approval, Conversation, Recipient
+from app.models.conversation import (
+    Approval,
+    Conversation,
+    ConversationMode,
+    MeetStatus,
+    meet_forward,
+)
 from app.models.mission import AgentTemplate, Mission
 from app.models.principal import PrincipalProfile
 from app.models.report import OutcomeReport
@@ -28,6 +34,7 @@ class MemoryRepository(Repository):
         self.trials: dict[str, str] = {}
         self.subscriptions: dict[str, Subscription] = {}
         self.call_commands: dict[str, list[dict]] = {}
+        self.meet_events: list[dict] = []
 
     async def get_profile(self, principal_id):
         p = self.profiles.get(principal_id)
@@ -64,7 +71,13 @@ class MemoryRepository(Repository):
                    if c.mission_id in mine and c.created_at >= day)
 
     async def save_conversation(self, conv):
-        self.conversations[conv.id] = conv.model_copy(deep=True)
+        old = self.conversations.get(conv.id)
+        new = conv.model_copy(deep=True)
+        if old is not None and conv.mode == ConversationMode.meet:
+            if old.meet_epoch != conv.meet_epoch:
+                return conv  # another server holds this meeting now
+            new.meet_status, new.meet_bot_id = old.meet_status, old.meet_bot_id
+        self.conversations[conv.id] = new
         return conv
 
     async def get_conversation(self, conversation_id):
@@ -91,22 +104,40 @@ class MemoryRepository(Repository):
     async def list_events_since(self, conversation_id, since):
         return [e for e in self.events.get(conversation_id, []) if since is None or e.ts > since]
 
-    async def find_conversation_by_call(self, call_sid):
-        c = next((c for c in self.conversations.values() if c.call_sid == call_sid), None)
-        return c.model_copy(deep=True) if c else None
+    async def claim_join(self, conversation_id):
+        c = self.conversations.get(conversation_id)
+        if c is None or c.meet_status != "preparing":
+            return False
+        c.meet_status = "joining"
+        return True
 
-    async def recent_recipients(self, principal_id, limit=20):
-        mine = {m.id for m in self.missions.values() if m.principal_id == principal_id}
-        calls = sorted((c for c in self.conversations.values()
-                        if c.mission_id in mine and c.recipient_phone),
-                       key=lambda c: c.created_at, reverse=True)
-        seen, out = set(), []
-        for c in calls:
-            if c.recipient_phone not in seen:
-                seen.add(c.recipient_phone)
-                out.append(Recipient(name=c.recipient_name or c.recipient_phone,
-                                     phone=c.recipient_phone))
-        return out[:limit]
+    async def claim_meeting(self, conversation_id):
+        c = self.conversations.get(conversation_id)
+        if c is None or c.state in ("completed", "failed"):
+            return None
+        c.meet_epoch += 1
+        return c.meet_epoch
+
+    async def update_meet(self, conversation_id, **fields):
+        c = self.conversations.get(conversation_id)
+        if c is not None:
+            for k, v in fields.items():
+                setattr(c, k, v)
+
+    async def set_meet_status(self, conversation_id, status):
+        c = self.conversations.get(conversation_id)
+        if c is None or not meet_forward(c.meet_status, MeetStatus(status)):
+            return False
+        c.meet_status = status
+        return True
+
+    async def add_meet_event(self, event):
+        if all(e["id"] != event["id"] for e in self.meet_events):
+            self.meet_events.append({**event, "seq": len(self.meet_events) + 1})
+
+    async def meet_events_since(self, conversation_id, seq):
+        return [e for e in self.meet_events
+                if e["conversation_id"] == conversation_id and e["seq"] > seq]
 
     async def add_call_command(self, conversation_id, type, payload):
         self.call_commands.setdefault(conversation_id, []).append(

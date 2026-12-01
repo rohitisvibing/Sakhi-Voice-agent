@@ -36,6 +36,11 @@ class CallSummary(Schema):
     ivr_path: list[str] = Field(default_factory=list)
 
 
+class MeetingSummary(Schema):
+    people: list[str] = Field(default_factory=list)
+    duration_seconds: int = 0
+
+
 class OutcomeReport(Schema):
     conversation_id: str
     objective: str
@@ -52,7 +57,8 @@ class OutcomeReport(Schema):
     excerpts: list[Excerpt] = Field(default_factory=list)
     next_steps: list[str] = Field(default_factory=list)
     key_information: list[str] = Field(default_factory=list)
-    call: CallSummary | None = None
+    call: CallSummary | None = None  # past phone calls
+    meeting: MeetingSummary | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
 

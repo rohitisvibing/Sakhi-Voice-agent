@@ -146,27 +146,11 @@ export interface NegotiationState {
   approval_required: boolean;
   objective_met: boolean;
   summary: string;
-  ivr_path?: string[];
 }
 
-export type ConversationMode = "simulated" | "live" | "phone";
+export type ConversationMode = "simulated" | "live" | "meet" | "phone"; // phone: past calls only
 
-export type CallStatus =
-  | "preparing"
-  | "initiating"
-  | "ringing"
-  | "connected"
-  | "in_conversation"
-  | "navigating_ivr"
-  | "completed"
-  | "failed"
-  | "busy"
-  | "no_answer";
-
-export interface Recipient {
-  name: string;
-  phone: string;
-}
+export type MeetStatus = "preparing" | "joining" | "waiting" | "in_meeting" | "left" | "denied" | "blocked" | "failed";
 
 export interface Conversation {
   id: string;
@@ -179,9 +163,9 @@ export interface Conversation {
   updated_at: string;
   ended_at: string | null;
   recipient_name?: string | null;
-  recipient_phone?: string | null;
-  call_sid?: string | null;
-  call_status?: CallStatus | null;
+  meet_url?: string | null;
+  meet_status?: MeetStatus | null;
+  meet_started_at?: string | null;
 }
 
 export type Speaker = "agent" | "counterparty" | "user" | "system";
@@ -251,7 +235,8 @@ export interface OutcomeReport {
   excerpts: { speaker: string; text: string }[];
   next_steps: string[];
   key_information?: string[];
-  call?: { recipient_name: string | null; recipient_phone: string | null; duration_seconds: number; ivr_path: string[] } | null;
+  call?: { recipient_name: string | null; duration_seconds: number } | null; // past phone calls
+  meeting?: { people: string[]; duration_seconds: number } | null;
   created_at: string;
 }
 
@@ -273,7 +258,7 @@ export interface Health {
   llm: { provider: string; configured: boolean; model: string };
   speech: { provider: string; configured: boolean; tts_model: string; stt_model: string };
   database: { provider: string; configured: boolean };
-  phone?: { configured: boolean };
+  meet?: { configured: boolean };
 }
 
 export interface AppErrorPayload {

@@ -229,3 +229,77 @@ async def test_a_hung_draft_is_cut_off_and_retried_once():
         await p._chat([], role="extraction", temperature=0, max_tokens=10, response_format=None,
                       deadline=0.05, retries=1)
     assert tries == 2
+
+
+def _draft_provider(monkeypatch, *scripts):
+    """Each script is (delay before the first word, total delay, result or error)."""
+    import asyncio
+    p = OpenRouterProvider(s(openrouter_api_key="k", llm_hedge_after_s=0.05,
+                             llm_hedge_slow_s=0.1, llm_timeout_draft_s=0.6))
+    calls, cancelled = [], []
+
+    async def stream(body, began):
+        n = len(calls)
+        calls.append(body)
+        first, total, result = scripts[n]
+        try:
+            await asyncio.sleep(first)
+            if not isinstance(result, Exception):
+                began.set()
+            await asyncio.sleep(total - first)
+        except asyncio.CancelledError:
+            cancelled.append(n)
+            raise
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(p, "_stream", stream)
+    return p, calls, cancelled
+
+
+async def _race(p):
+    return await p._chat_raced([], role="extraction", temperature=0, max_tokens=10,
+                               response_format=None)
+
+
+@pytest.mark.parametrize("scripts,want,count", [
+    ([(0, 0.02, "one")], "one", 1),                              # healthy: no second request
+    ([(9, 9, "one"), (0, 0.02, "two")], "two", 2),               # never starts
+    ([(0, 9, "one"), (0, 0.02, "two")], "two", 2),               # starts, then stalls
+    ([(0.1, 0.12, "one"), (9, 9, "two")], "one", 2),             # slow start still wins
+    ([(0, 0, httpx.ReadError("x")), (0, 0.02, "two")], "two", 2),  # fails at once
+    ([(0.1, 0.2, "one"), (0, 0, httpx.ReadError("x"))], "one", 2),  # backup fails
+])
+async def test_a_stalled_draft_races_a_backup(monkeypatch, scripts, want, count):
+    p, calls, cancelled = _draft_provider(monkeypatch, *scripts)
+    assert await _race(p) == want and len(calls) == count
+    assert "provider" not in calls[0]
+    if count == 2:
+        assert calls[1]["provider"] == {"ignore": ["anthropic"]}
+    assert len(cancelled) == sum(1 for x in scripts if x[1] == 9)
+
+
+async def test_a_rejected_draft_is_not_raced(monkeypatch):
+    err = ProviderError(ErrorKind.quota_exhausted, "no", provider="OpenRouter", retryable=False)
+    p, calls, _ = _draft_provider(monkeypatch, (0, 0, err))
+    with pytest.raises(ProviderError) as e:
+        await _race(p)
+    assert e.value is err and len(calls) == 1
+
+
+@respx.mock
+async def test_streamed_draft_ignores_keepalives_and_refuses_a_cut_off_reply():
+    import asyncio
+    url = "https://openrouter.ai/api/v1/chat/completions"
+    ok = (': OPENROUTER PROCESSING\n\ndata: {"choices":[{"delta":{"content":"{\\"a\\""}}]}\n\n'
+          'data: {"choices":[{"delta":{"content":":1}"},"finish_reason":"stop"}]}\n\n'
+          'data: [DONE]\n\n')
+    p = OpenRouterProvider(s(openrouter_api_key="k"))
+    respx.post(url).mock(return_value=httpx.Response(200, text=ok))
+    assert await p._stream({}, asyncio.Event()) == '{"a":1}'
+    respx.post(url).mock(return_value=httpx.Response(200, text=ok.split("data: {")[0]))
+    began = asyncio.Event()
+    with pytest.raises(ProviderError):
+        await p._stream({}, began)
+    assert not began.is_set()

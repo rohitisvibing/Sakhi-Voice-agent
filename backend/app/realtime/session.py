@@ -12,6 +12,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable, Coroutine
+from datetime import datetime
 from typing import Any
 
 from app.core.deps import Container
@@ -21,7 +22,6 @@ from app.models.conversation import (
     Approval,
     ApprovalDecision,
     ApprovalStatus,
-    CallStatus,
     Conversation,
     ConversationMode,
     ConversationState,
@@ -30,15 +30,15 @@ from app.models.conversation import (
 from app.models.engine import TurnPlan
 from app.models.mission import (
     DEFAULT_AGENT_NAME,
-    ApprovalKind,
     Mission,
     MissionStatus,
     agent_name,
 )
 from app.models.principal import PrincipalProfile
-from app.models.report import CallSummary
+from app.models.report import MeetingSummary
 from app.models.transcript import EventKind, Speaker, TranscriptEvent
 from app.providers.languages import to_code, to_name
+from app.providers.meet.recall import BOT_NAME
 from app.providers.stt.base import STTStream
 from app.providers.tts.base import Voice
 from app.services import approval_manager, billing, outcome_analyzer, simulator
@@ -48,12 +48,12 @@ from app.services.conversation_manager import (
     plan_turn,
     update_state,
 )
+from app.services.meeting import Room, introduction, is_backchannel, is_named, should_reply
 from app.services.policy_guard import extract_amounts
 
-from . import dtmf
 from .audio_buffer import AudioBuffer
 from .counterparty import BrowserMicChannel, CounterpartyChannel, SimulatedChannel
-from .phone import PhoneChannel
+from .meet_channel import MeetChannel
 
 log = logging.getLogger(__name__)
 S = ConversationState
@@ -64,6 +64,13 @@ NUDGE_DIRECTIVE = (
     "say or ask something, do it now in one natural line without mentioning the instruction. "
     "If it is only guidance and there is nothing worth saying right now, holding is allowed: "
     "set hold=true and leave response_text empty.")
+GROUP_DIRECTIVE = (
+    "Several people are here and the last line did not use your name. Decide who it was for.\n"
+    "ANSWER IT if it responds to what you said (accepting, rejecting, countering, asking what "
+    "you want or mean), or if it is about your mission and comes from the person you came to "
+    "talk to: they expect a reply from you.\n"
+    "Otherwise (people talking to each other, another topic, a goodbye to the room) set "
+    "hold=true and response_text=\"\", and never comment on that conversation.")
 TAKEOVER_RE = re.compile(r"\b(take over|let me (talk|speak|handle))\b", re.IGNORECASE)
 # Only a bare command pauses ("pause", "stop now", "wait a moment"); "Stop, don't mention X"
 # is a nudge.
@@ -115,10 +122,16 @@ class LiveSession:
         self.state: ConversationState = conv.state
         self.channel: CounterpartyChannel = (
             SimulatedChannel() if conv.mode == ConversationMode.simulated
-            else PhoneChannel() if conv.mode == ConversationMode.phone
+            else MeetChannel() if conv.mode == ConversationMode.meet
             else BrowserMicChannel())
-        self.phone = conv.mode == ConversationMode.phone
-        self.call_capped = False  # the phone call limit, not the plan, is what ran out
+        self.meet = conv.mode == ConversationMode.meet
+        self.room = Room(BOT_NAME, conv.meet_principal_name)
+        self._room_seq = 0
+        self.superseded = False   # another server holds this meeting now
+        self.handed_off = False   # state saved; the page was told to reconnect
+        self._needs_reply = False
+        self._utt_start: dict[str, float] = {}
+        self.call_capped = False  # the meeting limit, not the plan, is what ran out
         # (event id or None, text). Nudges stay "queued" until a spoken line has used them.
         self.instructions: list[tuple[str | None, str]] = [
             (e.id, e.text) for e in events if e.kind == EventKind.instruction]
@@ -194,7 +207,11 @@ class LiveSession:
         t.add_done_callback(self._bg.discard)
 
     async def _persist(self) -> None:
+        if self.superseded:
+            return
         async with self._persist_lock:
+            if self.meet:
+                self.conv.meet_checkpoint = self.checkpoint()
             self.conv.state = self.state
             self.conv.negotiation = self.negotiation
             self.conv.updated_at = utcnow()
@@ -230,10 +247,9 @@ class LiveSession:
         self.conv.talk_seconds = int(self.talk_used())
         await self._persist()
         self.allowance = await billing.remaining_seconds(self.c, self.mission)
-        if self.phone:
-            # One phone call runs inside one server function: wrap up before its time limit.
-            cap = float(self.c.settings.phone_call_limit_seconds) - (
-                self.talk_used() - float(self.conv.talk_seconds or 0))
+        if self.meet:
+            # Wall clock since she joined, so a reconnect or a pause never extends it.
+            cap = float(self.c.settings.meet_limit_seconds) - self._meeting_age()
             self.call_capped = self.allowance is None or cap < self.allowance
             self.allowance = cap if self.allowance is None else min(self.allowance, cap)
         self._grace = overrun_grace(self.allowance or 0.0)
@@ -280,16 +296,10 @@ class LiveSession:
         msg = {"type": "state", "state": self.state.value, "paused": self.paused,
                "takeover": self.takeover_active, "muted": self.muted,
                "voice": self.voice_enabled, "demo": self.c.demo}
-        if self.phone:
-            msg["call_status"] = self.conv.call_status.value if self.conv.call_status else None
+        if self.meet:
+            msg["meet_status"] = self.conv.meet_status
+            msg["people"] = list(self.room.present.values())
         return msg
-
-    async def set_call_status(self, status: CallStatus) -> None:
-        if self.conv.call_status == status:
-            return
-        self.conv.call_status = status
-        await self.emit(self.state_msg())
-        self._bg_task(self._persist())
 
     async def add_event(self, event: TranscriptEvent) -> TranscriptEvent:
         self.events.append(event)
@@ -500,7 +510,7 @@ class LiveSession:
     async def end_out_of_time(self) -> None:
         """Hang up because talk time ran out. On the free trial, ask them to subscribe now."""
         if self.call_capped:
-            await self.finish("Reached the phone call time limit.")
+            await self.finish("Reached the 30-minute meeting limit.")
             return
         await self.finish("Talk time used up.")
         if billing.enabled(self.c) and not await billing.active_subscription(
@@ -529,17 +539,189 @@ class LiveSession:
         await self.set_state(S.connecting)
         self.schedule(self._open(), kind="agent")
 
-    async def start_phone(self) -> None:
-        """The callee answered and the call's audio is connected."""
+    # ---- google meet ---------------------------------------------------------------------
+    def _meeting_age(self) -> float:
+        at = self.conv.meet_started_at
+        return (utcnow() - at).total_seconds() if at else 0.0
+
+    def past_cap(self) -> bool:
+        """A hard stop that also counts pauses: a bot in a meeting costs money."""
+        return self._meeting_age() > self.c.settings.meet_limit_seconds + 45
+
+    def checkpoint(self) -> dict:
+        """What another server needs to carry on (beyond the saved row, events, approvals)."""
+        return {
+            "plans": {k: p.model_dump(mode="json") for k, p in self.pending_plans.items()},
+            "disclosures": dict(self.approved_disclosures),
+            "amounts": sorted(self.authorised_amounts),
+            "instructions": [t for i, t in self.instructions if i is None],
+            "takeover": self.takeover_active, "muted": self.muted, "paused": self.paused,
+            "respond": self.respond_after_speech, "needs_reply": self._needs_reply,
+            "talk": self.talk_used(),
+        }
+
+    def restore(self, data: dict | None) -> None:
+        d = data or {}
+        self.pending_plans = {k: TurnPlan.model_validate(v)
+                              for k, v in (d.get("plans") or {}).items()}
+        self.approved_disclosures = dict(d.get("disclosures") or {})
+        self.authorised_amounts = set(d.get("amounts") or [])
+        self.instructions += [(None, t) for t in d.get("instructions") or []]
+        self.takeover_active = bool(d.get("takeover"))
+        self.muted = bool(d.get("muted"))
+        self.paused = bool(d.get("paused"))
+        self.respond_after_speech = d.get("respond")
+        self._needs_reply = bool(d.get("needs_reply"))
+        self._talk = max(self._talk, float(d.get("talk") or 0.0))
+        self._talk_base = self._talk
+
+    async def start_meeting(self) -> None:
+        """The page is connected: open the meeting, or carry on from another server."""
         if self.state in (S.completed, S.failed):
             return
         if not await self._has_time():
-            await self.finish("No talk time left for this call.")
+            await self.finish("No talk time left for this meeting.")
             return
-        await self.set_call_status(CallStatus.in_conversation)
-        self.paused = False
-        await self.set_state(S.connecting)
-        self.schedule(self._open(), kind="agent")
+        speech = [e for e in self.events if e.kind == EventKind.speech]
+        if not any(e.speaker == Speaker.agent for e in speech):
+            await self.set_state(S.connecting)
+            self.schedule(self._open_meeting(), kind="agent")
+            return
+        # Resumed: no second opening, no repeated line. The meter restarts with the new state.
+        if any(a.status == ApprovalStatus.pending for a in self.approvals.values()):
+            self.state = S.awaiting_approval
+        elif self.paused or self.takeover_active:
+            self.state = S.paused
+        else:
+            self.state = S.listening
+            self._meter(S.listening)
+            follow, self.respond_after_speech = self.respond_after_speech, None
+            if self._needs_reply or follow == "reply":
+                self.schedule(self.handle_counterparty_turn(), kind="agent")
+            elif self.queued_nudges:
+                self.schedule(self.run_agent_turn(directive=NUDGE_DIRECTIVE, allow_hold=True),
+                              kind="agent")
+        await self.emit(self.state_msg())
+        await self._persist()
+
+    async def _open_meeting(self) -> None:
+        self.c.tts.warm()
+        await self.channel.prepare(self)
+        self.mission.status = MissionStatus.active
+        self._bg_task(self._save_mission())
+        await self.system("Sakhi joined the meeting")
+        field = next((f for f in (self.profile.field(k) for k in ("preferred_name", "full_name"))
+                      if f and f.value and f.disclosure.value in ("always", "relevant")), None)
+        who = field.value if field and field.value else None
+        langs = self.spec.communication.languages
+        lang = self.spec.counterparty.preferred_language or (langs[0] if langs else "English")
+        line, spoken, en = introduction(agent_name(self.spec), who, lang)
+        self.turn_no += 1
+        await self.speak(Speaker.agent, line, spoken, en=en)
+        await self.run_agent_turn(
+            directive="You have just introduced yourself and said the conversation is "
+                      "transcribed. Don't repeat that. In one or two sentences say why you're "
+                      "here, then let them speak. You joined a meeting: don't say you are "
+                      "calling or thank them for the call.")
+
+    def _meet_context(self) -> str | None:
+        if not self.meet:
+            return None
+        people = [f"{n} (matches the principal's name)" if self.room.is_principal(n) else n
+                  for n in self.room.present.values()]
+        return ("People here: " + (", ".join(people) or "unknown") + ". " + (
+            "Several people: speak only when it's for you, and keep it short."
+            if self.room.group else "One other person: an ordinary conversation."))
+
+    async def poll_room(self) -> None:
+        before = list(self.room.present.values())
+        for e in await self.c.repo.meet_events_since(self.conv.id, self._room_seq):
+            self._room_seq = e["seq"]
+            at = e["at"] if isinstance(e["at"], datetime) else datetime.fromisoformat(e["at"])
+            self.room.apply(e["kind"], e["participant_id"], e.get("name"), at)
+        if list(self.room.present.values()) != before:
+            await self.emit(self.state_msg())
+
+    async def _attribute(self, uid: str | None) -> tuple[Speaker, dict]:
+        """Who said the line that just ended. The sound reaches us about 0.3 s late."""
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(self.poll_room(), 1.0)
+        now = time.time()
+        start = self._utt_start.pop(uid, now - 2.0) if uid else now - 2.0
+        name = self.room.who(start - 1.3, now - 0.3)
+        meta = {"speaker_name": name or "Someone", "group": self.room.group}
+        if self.room.is_principal(name):
+            return Speaker.user, meta | {"in_meeting": True}
+        return Speaker.counterparty, meta
+
+    async def _meeting_line(self, event: TranscriptEvent, after_own: bool) -> None:
+        name = agent_name(self.spec)
+        speaking = self.task_kind == "agent" and self.task and not self.task.done() \
+            and self.state == S.speaking
+        if speaking and is_backchannel(event.text):
+            return
+        if not should_reply(event.text, name=name, group=self.room.group,
+                            after_own_line=after_own,
+                            others=[n for n in self.room.present.values()
+                                    if n != event.meta.get("speaker_name")]):
+            if not self.paused and (self._state_task is None or self._state_task.done()):
+                self._start_state_update()  # not for her: listen and take notes
+            return
+        self._needs_reply = True
+        if speaking:
+            self.respond_after_speech = "reply"
+            return
+        self.schedule(self._settle_and_reply(is_named(event.text, name)), kind="agent")
+
+    async def _settle_and_reply(self, named: bool) -> None:
+        assert isinstance(self.channel, MeetChannel)
+        await self.channel.settle()
+        if named and not (self.paused or self.takeover_active
+                          or self.state == S.awaiting_approval):
+            await self.run_agent_turn()  # called by name: she answers
+        else:
+            await self.handle_counterparty_turn()
+
+    def quiet(self) -> bool:
+        """A moment when moving to another server goes unnoticed."""
+        assert isinstance(self.channel, MeetChannel)
+        busy = self.task is not None and not self.task.done()
+        # Someone's words may still be on their way back from the recogniser.
+        unfinished = any(time.time() - t < 10 for t in self._utt_start.values())
+        return not busy and not unfinished \
+            and time.monotonic() - self.channel.last_speech > 1.2 \
+            and self.state in (S.listening, S.paused, S.awaiting_approval)
+
+    async def check_lease(self) -> None:
+        fresh = await self.c.repo.get_conversation(self.conv.id)
+        if fresh is None or fresh.meet_epoch != self.conv.meet_epoch:
+            await self.abandon()
+            return
+        self.conv.meet_bot_id = fresh.meet_bot_id
+        if fresh.meet_status != self.conv.meet_status:
+            self.conv.meet_status = fresh.meet_status
+            await self.emit(self.state_msg())
+
+    async def _stop_work(self) -> None:
+        self.handed_off = True
+        await self._cancel_task()
+        if self._meter_task:
+            self._meter_task.cancel()
+        with contextlib.suppress(Exception):
+            await self._close_stt()
+
+    async def handoff(self) -> None:
+        """Stop here and save everything the next server needs, before the page reconnects."""
+        await self._stop_work()
+        if self._bg:
+            await asyncio.wait(set(self._bg), timeout=3)
+        self._meter(S.paused)
+        await self._persist()
+
+    async def abandon(self) -> None:
+        """Another server took this meeting over: go quiet and write nothing more."""
+        self.superseded = True
+        await self._stop_work()
 
     async def _open(self) -> None:
         if self.voice_enabled:
@@ -547,16 +729,9 @@ class LiveSession:
         await self.channel.prepare(self)
         self.mission.status = MissionStatus.active
         self._bg_task(self._save_mission())
-        if self.phone:
-            await self.system(f"Connected to {self.conv.recipient_name or 'the call'}")
-        else:
-            await self.system("Session started" + (" with a simulated counterparty"
-                                                  if self.conv.mode == ConversationMode.simulated
-                                                  else ". Listening through your microphone"))
-        if self.phone and self._answered_by_menu():
-            # An automated menu picked up: no introduction, let the agent work the menu.
-            await self.run_agent_turn(allow_hold=True)
-            return
+        await self.system("Session started" + (" with a simulated counterparty"
+                                              if self.conv.mode == ConversationMode.simulated
+                                              else ". Listening through your microphone"))
         brief = self.mission.brief
         # Openings prepared before AI announcements became optional still say it, and ones
         # prepared before the agent had a name don't give it: re-open live in both cases.
@@ -575,10 +750,6 @@ class LiveSession:
                           "the principal's behalf, then state the purpose.",
                 is_opening=True)
 
-    def _answered_by_menu(self) -> bool:
-        heard = [e.text for e in self.events if e.speaker == Speaker.counterparty]
-        return bool(heard) and dtmf.sounds_like_menu(" ".join(heard))
-
     async def _save_mission(self) -> None:
         with contextlib.suppress(Exception):
             self.mission.updated_at = utcnow()
@@ -593,32 +764,21 @@ class LiveSession:
         self.paused = False
         await self.set_state(S.failed if failed else S.completed)
         self.conv.ended_at = utcnow()
-        if self.phone:
-            self.conv.call_status = CallStatus.failed if failed else CallStatus.completed
-            await self.channel.close(self)
+        await self.channel.close(self)
         await self.system(reason)
         await self._persist()
         self.mission.status = MissionStatus.failed if failed else MissionStatus.completed
         await self._save_mission()
         self.report_task = asyncio.create_task(self._generate_report())
 
-    def _call_summary(self) -> CallSummary:
-        connected = next((e.ts for e in self.events if e.speaker == Speaker.system
-                          and e.text.startswith("Connected to")), None)
-        ended = self.conv.ended_at or utcnow()
-        seconds = int((ended - connected).total_seconds()) if connected else 0
-        return CallSummary(recipient_name=self.conv.recipient_name,
-                           recipient_phone=self.conv.recipient_phone,
-                           duration_seconds=max(0, seconds),
-                           ivr_path=list(self.negotiation.ivr_path))
-
     async def _generate_report(self) -> None:
         await self.emit({"type": "report.pending"})
         try:
             report = await outcome_analyzer.analyze(self.llm, self.conv.id, self.spec,
                                                     self.negotiation, self.events)
-            if self.phone:
-                report.call = self._call_summary()
+            if self.meet:
+                report.meeting = MeetingSummary(people=list(self.room.seen),
+                                                duration_seconds=int(self._meeting_age()))
             await self.c.repo.save_report(report)
             await self.emit({"type": "report.ready", "report": report.model_dump(mode="json")})
         except AppError as e:
@@ -640,7 +800,7 @@ class LiveSession:
                           approved_disclosures=dict(self.approved_disclosures),
                           authorised_amounts=set(self.authorised_amounts), directive=directive,
                           is_opening=is_opening, commitment_approved=self.commitment_approved,
-                          allow_hold=allow_hold, phone=self.phone)
+                          allow_hold=allow_hold, meet=self._meet_context())
 
     # ---- off the critical path: notes, speculation, translation ---------------------------
     def _start_state_update(self, agent_line: str | None = None,
@@ -765,6 +925,8 @@ class LiveSession:
 
     async def run_agent_turn(self, directive: str | None = None, is_opening: bool = False,
                              allow_hold: bool = False) -> None:
+        if self.handed_off or self.superseded:
+            return
         if self.out_of_time and not is_opening:
             directive, allow_hold = WRAP_UP_DIRECTIVE, False
             self._wrapping = True
@@ -783,10 +945,14 @@ class LiveSession:
             decision = await plan_turn(self.llm, self._inputs(directive, is_opening, allow_hold))
             log.info("latency say=%.0fms", (time.monotonic() - t0) * 1000)
         plan = decision.plan
+        self._needs_reply = False
         if plan.hold:
             self.negotiation = merge_delta(self.negotiation, plan.state_delta, self.turn_no)
             await self.emit_negotiation()
-            await self._nudge_status(nudges, "noted")
+            if self.meet and directive == GROUP_DIRECTIVE:
+                self._start_state_update()  # staying quiet, still taking notes
+            else:
+                await self._nudge_status(nudges, "noted")
             if self.paused or self.takeover_active:
                 await self.set_state(S.paused)
             else:
@@ -811,18 +977,6 @@ class LiveSession:
                     approval.request_en = last_cp.meta.get("en")
             self._bg_task(self._save_approval(approval))
             self._drop_speculation()
-            if approval.kind == ApprovalKind.ivr_choice:
-                # A phone menu: there is nobody to say "one moment" to. Wait for the principal.
-                await self.add_event(TranscriptEvent(
-                    conversation_id=self.conv.id, speaker=Speaker.system,
-                    kind=EventKind.approval,
-                    text=decision.approval.reason or "Which option should Sakhi choose?",
-                    meta={"approval_id": approval.id}))
-                await self.set_state(S.awaiting_approval)
-                await self.emit({"type": "approval.request",
-                                 "approval": approval.model_dump(mode="json")})
-                await self.emit_negotiation()
-                return
             hold_line = approval_manager.holding_line(plan)
             self._start_state_update(hold_line, plan.response_language)
             await self.speak(Speaker.agent, hold_line, plan.response_language,
@@ -842,11 +996,6 @@ class LiveSession:
         await self.speak_agent_plan(plan, nudges)
 
     async def speak_agent_plan(self, plan: TurnPlan, nudges: list[str] | None = None) -> None:
-        if plan.dtmf and self.phone and not plan.response_text.strip():
-            await self._press(plan, nudges)
-            return
-        if self.phone and self.conv.call_status == CallStatus.navigating_ivr:
-            await self.set_call_status(CallStatus.in_conversation)  # a person answered
         for offer in plan.offers_made:
             offer.by, offer.turn = "agent", self.turn_no
             self.negotiation.offers_made.append(offer)
@@ -882,27 +1031,6 @@ class LiveSession:
             else:
                 await self.run_agent_turn(directive=NUDGE_DIRECTIVE, allow_hold=True)
             return
-        if self.paused or self.takeover_active:
-            await self.set_state(S.paused)
-            return
-        await self.channel.after_agent_turn(self)
-
-    async def _press(self, plan: TurnPlan, nudges: list[str] | None) -> None:
-        """Press keys in a phone menu, then listen to what it says next."""
-        digits = plan.dtmf or ""
-        label = (plan.dtmf_label or "").strip()
-        await self.set_call_status(CallStatus.navigating_ivr)
-        step = f"{digits}: {label}" if label else digits
-        self.negotiation.ivr_path.append(step)
-        await self.emit_negotiation()
-        await self.add_event(TranscriptEvent(
-            conversation_id=self.conv.id, speaker=Speaker.agent, kind=EventKind.event,
-            text=f"Pressed {digits}" + (f" ({label})" if label else ""),
-            meta={"dtmf": digits}))
-        await self.set_state(S.speaking)
-        await self.channel.press(self, digits)
-        if nudges:
-            await self._nudge_status(nudges, "applied")
         if self.paused or self.takeover_active:
             await self.set_state(S.paused)
             return
@@ -950,8 +1078,11 @@ class LiveSession:
                 a.status == ApprovalStatus.pending for a in self.approvals.values()):
             await self.set_state(S.awaiting_approval)
             return
-        # On a phone call the other side may be a menu still listing its options: Sakhi may wait.
-        await self.run_agent_turn(directive=directive, allow_hold=self.phone)
+        if self.meet and self.room.group and directive is None:
+            # The line may not have been meant for her.
+            await self.run_agent_turn(directive=GROUP_DIRECTIVE, allow_hold=True)
+            return
+        await self.run_agent_turn(directive=directive)
 
     async def counterparty_said(self, text: str, language: str | None, source: str,
                                 utterance_id: str | None = None) -> None:
@@ -960,15 +1091,24 @@ class LiveSession:
             return
         self._heard_at = time.monotonic()
         self._drop_speculation()
+        speaker, meta = Speaker.counterparty, {"utterance_id": utterance_id} if utterance_id else {}
+        after_own = False
+        if self.meet:
+            last = next((e for e in reversed(self.events) if e.kind == EventKind.speech), None)
+            after_own = last is not None and last.speaker == Speaker.agent
+            speaker, extra = await self._attribute(utterance_id)
+            meta |= extra
         event = await self.add_event(TranscriptEvent(
-            conversation_id=self.conv.id, speaker=Speaker.counterparty, text=text.strip(),
-            language=language, source=source,
-            meta={"utterance_id": utterance_id} if utterance_id else {}))
+            conversation_id=self.conv.id, speaker=speaker, text=text.strip(),
+            language=language, source=source, meta=meta))
         if self._needs_english(event):
             self._bg_task(self._translate(event))
         self.channel.heard_speech(self, final=True)
         if self.state == S.connecting:
-            return  # their "Hello?" on picking up: the opening answers it
+            return  # said while she was joining: the opening answers it
+        if self.meet:
+            await self._meeting_line(event, after_own)
+            return
         if self.task_kind == "agent" and self.task and not self.task.done() \
                 and self.state == S.speaking:
             self.respond_after_speech = "reply"  # answer once the current line finishes
@@ -1057,6 +1197,13 @@ class LiveSession:
         if last is None:
             await self.set_state(S.connecting)
             self.schedule(self._open(), kind="agent")
+        elif self.meet:
+            if self._needs_reply or self.queued_nudges:
+                self.schedule(self.run_agent_turn(
+                    directive=NUDGE_DIRECTIVE if not self._needs_reply else None,
+                    allow_hold=not self._needs_reply), kind="agent")
+            else:
+                await self.set_state(S.listening)
         elif last.speaker == Speaker.counterparty:
             self.schedule(self.run_agent_turn(), kind="agent")
         elif self.queued_nudges:
@@ -1156,8 +1303,10 @@ class LiveSession:
 
     # ---- microphone / STT (live mode) ------------------------------------------------------
     async def on_audio(self, pcm: bytes) -> None:
-        closed = (S.completed, S.failed, S.ready) if self.phone else (
+        closed = (S.completed, S.failed, S.ready) if self.meet else (
             S.completed, S.failed, S.ready, S.connecting)
+        if self.handed_off or self.superseded:
+            return
         if not self.channel.uses_microphone or self.muted or self.state in closed:
             return
         if self.stt is None:
@@ -1178,8 +1327,13 @@ class LiveSession:
         try:
             async for ev in stream.events():
                 uid = partial_ids.setdefault(ev.utterance, f"utt-{time.time_ns()}")
+                if self.handed_off or self.superseded:
+                    return
                 if ev.type == "partial" and ev.text.strip():
                     self.channel.heard_speech(self)
+                    self._utt_start.setdefault(uid, time.time())
+                    if self.meet and is_backchannel(ev.text):
+                        continue  # "hmm", "okay": not an interruption
                     if self.state == S.speaking and self.task_kind == "agent":
                         await self.interrupt(barge_in=True)
                     await self.emit({"type": "transcript.partial", "utterance_id": uid,

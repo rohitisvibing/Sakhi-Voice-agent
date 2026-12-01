@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime
 
 from app.models.billing import Subscription
-from app.models.conversation import Approval, Conversation, Recipient
+from app.models.conversation import Approval, Conversation
 from app.models.mission import AgentTemplate, Mission
 from app.models.principal import PrincipalProfile
 from app.models.report import OutcomeReport
@@ -36,7 +36,8 @@ class Repository(ABC):
         since midnight UTC."""
 
     @abstractmethod
-    async def save_conversation(self, conv: Conversation) -> Conversation: ...
+    async def save_conversation(self, conv: Conversation) -> Conversation:
+        """For a meeting whose lease moved to another server, this writes nothing."""
     @abstractmethod
     async def get_conversation(self, conversation_id: str) -> Conversation | None: ...
     @abstractmethod
@@ -53,12 +54,24 @@ class Repository(ABC):
                                 ) -> list[TranscriptEvent]:
         """Events after `since` (all when None), oldest first."""
 
-    # phone calls -----------------------------------------------------------------------
+    # google meet -----------------------------------------------------------------------
     @abstractmethod
-    async def find_conversation_by_call(self, call_sid: str) -> Conversation | None: ...
+    async def claim_join(self, conversation_id: str) -> bool:
+        """Reserve the one bot this conversation may have. Only one caller wins."""
     @abstractmethod
-    async def recent_recipients(self, principal_id: str, limit: int = 20) -> list[Recipient]:
-        """People this principal has phoned, most recent first, one entry per number."""
+    async def claim_meeting(self, conversation_id: str) -> int | None:
+        """Take the lease: returns the new epoch; servers with an older one can't save."""
+    @abstractmethod
+    async def update_meet(self, conversation_id: str, **fields) -> None:
+        """Write single fields without touching the rest of the row."""
+    @abstractmethod
+    async def set_meet_status(self, conversation_id: str, status: str) -> bool:
+        """Move the status forward (never backward). False when nothing changed."""
+    @abstractmethod
+    async def add_meet_event(self, event: dict) -> None:
+        """Store a participant event once; a repeated id is ignored."""
+    @abstractmethod
+    async def meet_events_since(self, conversation_id: str, seq: int) -> list[dict]: ...
     @abstractmethod
     async def add_call_command(self, conversation_id: str, type: str, payload: dict) -> None: ...
     @abstractmethod

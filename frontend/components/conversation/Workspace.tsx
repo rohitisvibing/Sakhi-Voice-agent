@@ -13,12 +13,12 @@ import {
   Mic,
   MicOff,
   Pause,
-  Phone,
   PhoneOff,
+  PictureInPicture2,
   Play,
-  RotateCcw,
   Square,
   UserRoundCheck,
+  Video,
   X,
   Zap,
 } from "lucide-react";
@@ -26,9 +26,10 @@ import { useAudioEngine } from "@/hooks/useAudioEngine";
 import { useConversation } from "@/hooks/useConversation";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useStoredFlag } from "@/hooks/useStoredFlag";
-import type { CallStatus, ConversationState, TranscriptEvent } from "@/types/api";
+import type { ConversationState, MeetStatus, TranscriptEvent } from "@/types/api";
 import { api } from "@/services/api";
-import { formatPhone } from "@/lib/phone";
+import { MEET_HELP, MEET_LABEL } from "@/lib/meet";
+import { useFloatingWindow } from "@/hooks/useFloatingWindow";
 import { makeProgress } from "@/hooks/useSpokenProgress";
 import { STATE_LABEL } from "@/lib/format";
 import { AgentOrb } from "@/components/orb/AgentOrb";
@@ -41,6 +42,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { ApprovalSheet } from "./ApprovalSheet";
+import { FloatingPanel, FloatingPlaceholder } from "./FloatingPanel";
 import { MissionStatePanel } from "./MissionStatePanel";
 
 const QUICK_NUDGES = ["Be firmer", "Slow down", "Wrap up politely"];
@@ -56,69 +58,36 @@ const DOT: Partial<Record<ConversationState, string>> = {
   idle: "bg-ink-3",
 };
 
-const CALL_LABEL: Record<CallStatus, string> = {
-  preparing: "Preparing",
-  initiating: "Dialling",
-  ringing: "Ringing",
-  connected: "Connected",
-  in_conversation: "In conversation",
-  navigating_ivr: "Navigating the menu",
-  completed: "Call ended",
-  failed: "Call failed",
-  busy: "Line busy",
-  no_answer: "No answer",
-};
-const CALL_TONE: Partial<Record<CallStatus, string>> = {
-  in_conversation: "text-success",
-  navigating_ivr: "text-aurora",
-  failed: "text-error",
-  busy: "text-warning",
-  no_answer: "text-warning",
-};
-const UNREACHED: CallStatus[] = ["failed", "busy", "no_answer"];
-
 function clock(s: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** Phone calls: who is on the line, where the call is, and for how long. */
-function CallHeader({
-  name,
-  phone,
-  status,
-  connectedAt,
-  endedAt,
-  objective,
-}: {
-  name: string;
-  phone: string;
-  status: CallStatus | null | undefined;
-  connectedAt: string | null;
-  endedAt: string | null;
-  objective?: string;
-}) {
+/** Where Sakhi is, who is there, and for how long. */
+function MeetHeader({ status, people, startedAt, endedAt }: { status: MeetStatus; people: string[]; startedAt: string | null; endedAt: string | null }) {
   const [now, setNow] = useState(() => Date.now());
-  const running = Boolean(connectedAt) && !endedAt;
+  const running = Boolean(startedAt) && !endedAt;
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [running]);
   const end = endedAt ? Date.parse(endedAt) : now;
-  const seconds = connectedAt ? Math.max(0, Math.floor((end - Date.parse(connectedAt)) / 1000)) : 0;
-  const s = status ?? "preparing";
+  const seconds = startedAt ? Math.max(0, Math.floor((end - Date.parse(startedAt)) / 1000)) : 0;
   return (
     <div className="relative z-10 mx-auto w-full max-w-xl px-4 pb-1 text-center sm:px-6">
-      <p className="flex items-center justify-center gap-2 text-body text-ink">
-        <Phone className="size-4 text-ink-2" aria-hidden />
-        <span className="truncate font-medium">{name}</span>
-        <span className="shrink-0 text-meta text-ink-2 tabular">{formatPhone(phone)}</span>
+      <p className="flex items-center justify-center gap-2 text-body text-ink" role="status" aria-live="polite">
+        <Video className="size-4 text-ink-2" aria-hidden />
+        <span className={cn(status === "in_meeting" && "text-success", (status === "denied" || status === "blocked" || status === "failed") && "text-warning")}>
+          {MEET_LABEL[status]}
+        </span>
+        {startedAt && (
+          <span className="text-meta text-ink-3 tabular" aria-label={`Meeting time ${clock(seconds)}`}>
+            {clock(seconds)}
+          </span>
+        )}
       </p>
-      <p className="mt-0.5 flex items-center justify-center gap-2 text-meta" role="status" aria-live="polite">
-        <span className={cn("text-ink-2", CALL_TONE[s])}>{CALL_LABEL[s]}</span>
-        {connectedAt && <span className="text-ink-3 tabular" aria-label={`Call time ${clock(seconds)}`}>{clock(seconds)}</span>}
-      </p>
-      {objective && <p className="mx-auto mt-1 line-clamp-1 max-w-md text-meta text-ink-3">{objective}</p>}
+      {MEET_HELP[status] && <p className="mx-auto mt-1 max-w-md text-meta text-ink-2">{MEET_HELP[status]}</p>}
+      {status === "in_meeting" && people.length > 0 && <p className="mt-0.5 line-clamp-1 text-meta text-ink-3">With {people.join(", ")}</p>}
     </div>
   );
 }
@@ -143,22 +112,26 @@ export function Workspace({ id }: { id: string }) {
 
   const { state, takeover, paused, muted } = view;
   const mode = view.conversation?.mode;
-  const phone = mode === "phone";
-  const callStatus = view.conversation?.call_status ?? null;
+  const meet = mode === "meet";
+  const meetStatus = view.conversation?.meet_status ?? "preparing";
+  const floating = useFloatingWindow();
+  const [leaving, setLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
   const live = LIVE.includes(state);
   const finished = state === "completed" || state === "failed";
   const started = view.events.some((e) => e.kind === "speech");
-  // A phone call starts itself when they answer: there is no Start button to press.
-  const begun = phone || started || !["ready", "idle"].includes(state);
-  const unreached = phone && !finished && callStatus !== null && UNREACHED.includes(callStatus);
-  const connectedAt = phone ? (view.events.find((e) => e.speaker === "system" && e.text.startsWith("Connected to"))?.ts ?? null) : null;
-  const [redialing, setRedialing] = useState(false);
-  const redial = async () => {
-    setRedialing(true);
+  // A meeting starts itself when she's let in: there is no Start button to press.
+  const begun = meet || mode === "phone" || started || !["ready", "idle"].includes(state);
+  const inMeeting = meet && meetStatus === "in_meeting" && !finished;
+  const unreached = meet && finished && !view.conversation?.meet_started_at && !started;
+  const removeFromMeet = async () => {
+    setLeaving(true);
+    setLeaveError(null);
     try {
-      await api.dial(id);
-    } finally {
-      setRedialing(false);
+      await api.leave(id);
+    } catch (e) {
+      setLeaveError(e instanceof Error ? e.message : "Couldn't remove her. Remove Sakhi from inside Google Meet.");
+      setLeaving(false);
     }
   };
   const cpLabel = view.mission?.spec.counterparty.type
@@ -182,14 +155,14 @@ export function Workspace({ id }: { id: string }) {
   // Background tabs on mobile lose audio: pause the agent and say so on return.
   useEffect(() => {
     const onVis = () => {
-      if (document.hidden && LIVE.includes(state) && !phone) {
+      if (document.hidden && LIVE.includes(state) && !meet) {
         audio.stopAll();
         if (send({ type: "pause" })) setBackgroundPaused(true);
       }
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
-  }, [state, send, audio, phone]);
+  }, [state, send, audio, meet]);
 
   // Live mode: keep the microphone running while the conversation is active.
   const ensureMic = useCallback(async () => {
@@ -277,6 +250,8 @@ export function Workspace({ id }: { id: string }) {
     (e: TranscriptEvent) => makeProgress(e, timingRef.current, audio.progress),
     [timingRef, audio.progress],
   );
+  const startedTs = view.events.find((e) => e.text === "Sakhi joined the meeting")?.ts ?? null;
+  const lastTs = view.events.at(-1)?.ts ?? null;
   const lastSpeech = [...view.events].reverse().find((e) => e.kind === "speech");
   const activity: Activity | null =
     takeover || finished || !started
@@ -305,29 +280,25 @@ export function Workspace({ id }: { id: string }) {
   // Words under the orb only when you need to act or know something the orb can't show.
   const notice = takeover
     ? "You're speaking"
-    : phone && !connectedAt && !finished
-      ? callStatus === "ringing"
-        ? "Ringing…"
-        : unreached
-          ? CALL_LABEL[callStatus!]
-          : "Dialling…"
     : audio.micStatus === "denied"
       ? "Microphone blocked. Type what they say."
       : state === "awaiting_approval"
         ? "Needs you"
-        : paused && begun
+        : paused && begun && !unreached
           ? backgroundPaused
             ? "Paused in the background"
             : "Paused"
           : null;
 
-  const detail = [takeover ? "You have control" : STATE_LABEL[state], mode === "simulated" ? "practice" : phone ? "phone call" : "in person", !view.voice && view.hydrated && "text only", view.demo && "demo AI"]
+  const detail = [takeover ? "You have control" : STATE_LABEL[state], mode === "simulated" ? "practice" : meet ? "Google Meet" : "in person", !view.voice && view.hydrated && "text only", view.demo && "demo AI"]
     .filter(Boolean)
     .join(", ");
 
   const controls = (
     <div className="flex items-center justify-center gap-1.5 py-2 sm:gap-3" role="toolbar" aria-label="Conversation controls">
       {mode === "live" && view.voice && <IconButton label={muted ? "Unmute" : "Mute"} icon={muted ? MicOff : Mic} active={muted} onClick={toggleMute} />}
+      {(!meet || inMeeting) && (
+        <>
       {paused ? (
         <IconButton label="Resume" icon={Play} onClick={resume} disabled={takeover} />
       ) : (
@@ -335,7 +306,9 @@ export function Workspace({ id }: { id: string }) {
       )}
       <IconButton label="Interrupt" icon={Square} onClick={interrupt} disabled={state !== "speaking"} />
       <IconButton label={takeover ? "Hand back" : "Take over"} icon={takeover ? UserRoundCheck : Hand} active={takeover} onClick={toggleTakeover} />
-      <IconButton label={phone ? "End call" : "End"} icon={PhoneOff} tone="danger" onClick={end} disabled={unreached} />
+        </>
+      )}
+      <IconButton label={meet ? "Remove from meeting" : "End"} icon={PhoneOff} tone="danger" onClick={meet ? () => void removeFromMeet() : end} disabled={leaving} />
     </div>
   );
 
@@ -371,17 +344,13 @@ export function Workspace({ id }: { id: string }) {
           />
         )}
         <IconButton label="Mission" icon={ListChecks} size="sm" className="lg:hidden" onClick={() => setStateOpen(true)} />
+        {meet && floating.supported && !finished && (
+          <IconButton label={floating.win ? "Bring transcript back" : "Pop out transcript"} icon={PictureInPicture2} size="sm" active={Boolean(floating.win)} onClick={() => (floating.win ? floating.close() : void floating.open())} />
+        )}
       </header>
 
-      {phone && view.conversation?.recipient_phone && (
-        <CallHeader
-          name={view.conversation.recipient_name ?? "Call"}
-          phone={view.conversation.recipient_phone}
-          status={callStatus}
-          connectedAt={connectedAt}
-          endedAt={view.conversation.ended_at ?? (finished ? new Date().toISOString() : null)}
-          objective={spec?.objective}
-        />
+      {meet && (
+        <MeetHeader status={meetStatus} people={view.people} startedAt={view.conversation?.meet_started_at ?? startedTs} endedAt={view.conversation?.ended_at ?? (finished ? lastTs : null)} />
       )}
 
       {/* Body */}
@@ -408,21 +377,23 @@ export function Workspace({ id }: { id: string }) {
             {notice}
           </p>
           {deal && (deal.offers.length > 0 || !started) && <DealLine deal={deal} className="mt-2 w-full max-w-sm lg:mt-6" />}
-          <div className="mt-6 hidden lg:block">{!finished && begun && !unreached && controls}</div>
+          <div className="mt-6 hidden lg:block">{!finished && begun && controls}</div>
         </section>
 
         {/* Transcript + input */}
         <section className="flex min-h-0 min-w-0 flex-col" aria-label="Transcript">
-          <Transcript
+          {floating.win && <FloatingPlaceholder onBack={floating.close} />}
+          {!floating.win && <Transcript
             events={view.events}
             partials={view.partials}
             counterpartyLabel={cpLabel}
             progressFor={progressFor}
             activity={activity}
             english={english}
+            showNames={meet}
             className={cn("flex-1 px-4 sm:px-6", finished && "pb-24")}
-          />
-          {!finished && begun && !unreached && (
+          />}
+          {!finished && begun && (!meet || inMeeting) && !floating.win && (
             <form
               className="shrink-0 px-3 pb-2 pt-1 sm:px-5"
               onSubmit={(e) => {
@@ -504,7 +475,7 @@ export function Workspace({ id }: { id: string }) {
       </div>
 
       {/* Mobile controls */}
-      {!finished && begun && !unreached && <div className="relative z-10 shrink-0 pb-[env(safe-area-inset-bottom)] lg:hidden">{controls}</div>}
+      {!finished && begun && <div className="relative z-10 shrink-0 pb-[env(safe-area-inset-bottom)] lg:hidden">{controls}</div>}
 
       {/* Start / resume / outcome */}
       <AnimatePresence>
@@ -513,14 +484,14 @@ export function Workspace({ id }: { id: string }) {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
-            className="fixed inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-12"
+            className="fixed inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] lg:pb-12"
           >
-            <Button size="lg" className="h-14 rounded-full px-10 text-lead" onClick={redial} disabled={redialing}>
-              <RotateCcw className="size-4" /> {redialing ? "Calling…" : `Call ${view.conversation?.recipient_name ?? "again"} again`}
+            <Button size="lg" className="h-14 rounded-full px-10 text-lead" nativeButton={false} render={<Link href={`/missions/${view.mission?.id}/prepare`} />}>
+              Add her again
             </Button>
           </motion.div>
         )}
-        {view.hydrated && !finished && !unreached && (!begun || (paused && !takeover && !pending)) && (
+        {view.hydrated && !finished && (!begun || (paused && !takeover && !pending)) && (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -537,7 +508,7 @@ export function Workspace({ id }: { id: string }) {
             </Button>
           </motion.div>
         )}
-        {finished && (
+        {finished && !unreached && (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -558,6 +529,11 @@ export function Workspace({ id }: { id: string }) {
 
       {/* Errors */}
       <div className="pointer-events-none fixed inset-x-0 top-16 z-40 flex flex-col items-center gap-2 px-4">
+        {leaveError && (
+          <div role="alert" className="pointer-events-auto w-full max-w-md rounded-2xl bg-elevated px-3.5 py-2.5 text-meta text-ink shadow-xl ring-1 ring-error/40">
+            {leaveError}
+          </div>
+        )}
         {view.errors.map((e) => (
           <div key={e.id} role="alert" className="pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-2xl bg-elevated px-3.5 py-2.5 text-meta text-ink shadow-xl ring-1 ring-error/40">
             <span className="min-w-0 flex-1 break-words">{e.message}</span>
@@ -568,7 +544,7 @@ export function Workspace({ id }: { id: string }) {
         ))}
       </div>
 
-      {pending && !approvalOpen && (
+      {pending && !approvalOpen && !floating.win && (
         <button
           type="button"
           onClick={() => setApprovalOpen(true)}
@@ -580,13 +556,36 @@ export function Workspace({ id }: { id: string }) {
 
       <ApprovalSheet
         approval={pending}
-        open={Boolean(pending) && approvalOpen}
+        open={Boolean(pending) && approvalOpen && !floating.win}
         onOpenChange={setApprovalOpen}
         onDecide={async (decision, alt) => {
           await audio.unlock();
           send({ type: "approval", id: pending!.id, decision, alternative_text: alt });
         }}
       />
+
+      {floating.win && (
+        <FloatingPanel
+          win={floating.win}
+          status={meetStatus}
+          state={state}
+          paused={paused}
+          people={view.people}
+          events={view.events}
+          partials={view.partials}
+          counterpartyLabel={cpLabel}
+          activity={activity}
+          english={english}
+          pending={pending}
+          error={leaveError ?? view.errors.at(-1)?.message ?? null}
+          finished={finished}
+          leaving={leaving}
+          onNudge={(t) => send({ type: "intervene", text: t })}
+          onDecide={(decision, alt) => send({ type: "approval", id: pending?.id, decision, alternative_text: alt })}
+          onResume={() => send({ type: "resume" })}
+          onLeave={() => void removeFromMeet()}
+        />
+      )}
 
       <Sheet open={stateOpen} onOpenChange={setStateOpen}>
         <SheetContent side="bottom" className="max-h-[80dvh] overflow-y-auto rounded-t-3xl border-line bg-surface px-6 pb-10 pt-6">

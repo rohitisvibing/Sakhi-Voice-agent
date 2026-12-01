@@ -45,7 +45,7 @@ class ScriptedLLM(LLMProvider):
         return "\n\n".join(m.content for m in msgs if m.role == "user")
 
 
-# ---- speech and telephony fakes -------------------------------------------------------
+# ---- speech and meeting fakes -------------------------------------------------------
 import asyncio as _asyncio
 
 from app.providers.stt.base import STTEvent, STTProvider, STTStream
@@ -124,13 +124,22 @@ class FakeTTS(TTSProvider):
         pass
 
 
-class FakeExotel:
+class FakeMeet:
     def __init__(self) -> None:
-        self.calls: list[dict] = []
+        self.joined: list[tuple] = []
+        self.left: list[str] = []
+        self.now: tuple[str, str | None] | None = None
+        self.error: AppError | None = None
 
-    async def connect_call(self, **kw) -> dict:
-        self.calls.append(kw)
-        return {"Sid": f"call_{len(self.calls)}", "Status": "queued"}
+    async def join(self, conversation_id, url, page_url, events_url) -> str:
+        if self.error:
+            raise self.error
+        self.joined.append((conversation_id, url, page_url, events_url))
+        return f"bot_{len(self.joined)}"
 
-    async def get_call(self, sid: str) -> dict:
-        return {"Sid": sid, "Status": "in-progress"}
+    async def leave(self, bot_id: str) -> bool:
+        self.left.append(bot_id)
+        return True
+
+    async def status(self, bot_id: str):
+        return self.now

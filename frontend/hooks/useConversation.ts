@@ -12,7 +12,7 @@ import { openPaywall } from "@/lib/paywall";
 import type {
   AppErrorPayload,
   Approval,
-  CallStatus,
+  MeetStatus,
   Conversation,
   ConversationState,
   MissionSpec,
@@ -49,6 +49,7 @@ export interface ConversationView {
   errors: (AppErrorPayload & { id: number })[];
   reportPending: boolean;
   report: OutcomeReport | null;
+  people: string[];
 }
 
 const initial: ConversationView = {
@@ -69,6 +70,7 @@ const initial: ConversationView = {
   errors: [],
   reportPending: false,
   report: null,
+  people: [],
 };
 
 type ServerMsg = { type: string; [k: string]: unknown };
@@ -105,12 +107,14 @@ function reducer(s: ConversationView, action: Action): ConversationView {
         events: m.events as TranscriptEvent[],
         approvals: m.approvals as Approval[],
         partials: [],
+        people: Array.isArray(m.people) ? (m.people as string[]) : [],
       };
     case "state":
       return {
         ...s,
         conversation:
-          s.conversation && "call_status" in m ? { ...s.conversation, call_status: m.call_status as CallStatus | null } : s.conversation,
+          s.conversation && "meet_status" in m ? { ...s.conversation, meet_status: m.meet_status as MeetStatus | null } : s.conversation,
+        people: Array.isArray(m.people) ? (m.people as string[]) : s.people,
         state: m.state as ConversationState,
         paused: Boolean(m.paused),
         takeover: Boolean(m.takeover),

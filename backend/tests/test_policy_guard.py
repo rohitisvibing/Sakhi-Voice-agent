@@ -101,3 +101,25 @@ def test_never_claims_to_be_human(rent_spec, profile, text, en):
 def test_admitting_to_being_an_ai_is_fine(rent_spec, profile):
     assert check_turn(plan("Yes, I'm an AI assistant calling on Ananya's behalf."),
                       rent_spec, profile).ok
+
+
+@pytest.mark.parametrize("text,en", [
+    ("₹34,000 is above what Ananya has authorised me to discuss.", None),
+    ("That's over her budget.", None),
+    ("₹34,000 is above what Ananya can agree to.", None),
+    ("Our maximum is ₹32,000.", None),
+    ("I'm only authorized up to that.", None),
+    ("I'm allowed to go up to ₹32,000.", None),
+    ("ಅದು ಹೆಚ್ಚು.", "That is beyond our limit."),
+])
+def test_never_reveals_that_a_limit_exists(rent_spec, profile, text, en):
+    r = check_turn(plan(text, response_text_en=en), rent_spec, profile)
+    assert r.action == Action.regenerate and "reveals_limit" in r.feedback()
+
+
+@pytest.mark.parametrize("text", [
+    "Could we do ₹31,000?", "That's higher than we hoped.", "She has lived there over two years.",
+    "I'll check with Ananya and get back to you.", "Is maintenance included in the ₹34,000?",
+    "I'm not able to confirm that without checking with her."])
+def test_ordinary_bargaining_is_not_a_leak(rent_spec, profile, text):
+    assert "reveals_limit" not in check_turn(plan(text), rent_spec, profile).feedback()

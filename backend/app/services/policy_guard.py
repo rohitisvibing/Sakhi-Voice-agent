@@ -141,6 +141,19 @@ _CLAIMS_HUMAN = re.compile(
 )
 
 
+# Telling the other side that a limit exists is as costly as telling them what it is. Checked on
+# the line and on its English translation.
+_REVEALS_LIMIT = re.compile(
+    r"\b(?:above|beyond|over|past|outside|more than|higher than|exceeds?|within)\b[^.?!]{0,40}"
+    r"\b(?:authori[sz]ed|authority|limits?|budget|allowed|permitted|ceiling|cap|range)\b"
+    r"|\b(?:above|beyond|over|past|more than|higher than)\s+what\s+(?:\w+\s+){1,3}?"
+    r"(?:can|could|may|is able to|am able to|are able to)\s+(?:agree|accept|pay|go|offer|do|afford)"
+    r"|\b(?:maximum|max|limit|budget|ceiling|upper bound|highest)\b[^.?!]{0,25}\b(?:is|of|at)\b"
+    r"[^.?!]{0,12}\d"
+    r"|\b(?:authori[sz]ed|allowed|permitted)\s+(?:me\s+)?(?:to\s+\w+\s+)?(?:only\s+)?up\s+to\b",
+    re.IGNORECASE)
+
+
 def _breaches(q: Quantity, value: float) -> bool:
     return value > q.value if q.direction == "max" else value < q.value
 
@@ -192,6 +205,13 @@ def check_turn(
                     f"Response mentions {amount:g}, beyond the {q.direction} {q.label} "
                     f"({q.value:g}). Do not offer or reveal values past the limit.",
                     ApprovalKind.negotiation_authority))
+
+    if spec.hard_limits and any(_REVEALS_LIMIT.search(t)
+                                for t in (text, plan.response_text_en or "") if t):
+        violations.append(Violation(
+            "reveals_limit",
+            "Never reveal that a limit, budget or authority exists or what it is. Make a "
+            "counter-offer or ask a question instead."))
 
     # 2. Restricted personal information.
     for f in profile.fields:

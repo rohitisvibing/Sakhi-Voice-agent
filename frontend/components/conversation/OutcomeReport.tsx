@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Phone, X } from "lucide-react";
+import { Check, ChevronDown, Phone, Video, X } from "lucide-react";
 import { api, ApiError } from "@/services/api";
 import type { Offer } from "@/types/api";
 import { money } from "@/lib/format";
@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { ErrorNote } from "@/components/shell/ErrorNote";
 import { DealLine, dealFrom } from "@/components/viz/DealLine";
 import { cn } from "@/lib/utils";
-import { formatPhone } from "@/lib/phone";
 
 function duration(s: number) {
   const m = Math.floor(s / 60);
@@ -98,8 +97,14 @@ export function OutcomeReportView({ id }: { id: string }) {
           <span>
             Call with <span className="text-ink">{r.call.recipient_name ?? "them"}</span>
           </span>
-          <span className="tabular text-ink-3">{formatPhone(r.call.recipient_phone)}</span>
           <span className="tabular text-ink-3">{duration(r.call.duration_seconds)}</span>
+        </p>
+      )}
+      {r.meeting && (
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-meta text-ink-2">
+          <Video className="size-3.5" aria-hidden />
+          <span>{r.meeting.people.length ? `Google Meet with ${r.meeting.people.join(", ")}` : "Google Meet"}</span>
+          <span className="tabular text-ink-3">{duration(r.meeting.duration_seconds)}</span>
         </p>
       )}
       <div className="mt-1 flex items-center gap-3">
@@ -132,12 +137,11 @@ export function OutcomeReportView({ id }: { id: string }) {
         </ul>
       )}
 
-      {r.call && (
+      {(r.call || r.meeting) && (
         <div className="mt-10 space-y-7">
           <List title="What Sakhi found out" items={r.key_information ?? []} />
           <List title="Agreed" items={r.agreements} tone="text-success" />
-          <List title="Follow up" items={r.next_steps} />
-          {r.call.ivr_path.length > 0 && <List title="Phone menu choices" items={r.call.ivr_path.map((x) => `Pressed ${x}`)} />}
+          <List title={r.meeting ? "Who does what next" : "Follow up"} items={r.next_steps} />
         </div>
       )}
 

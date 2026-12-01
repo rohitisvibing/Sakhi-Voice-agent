@@ -56,6 +56,11 @@ def _line(e: TranscriptEvent) -> str | None:
     if e.kind == EventKind.speech:
         who = {Speaker.agent: "AGENT", Speaker.counterparty: "COUNTERPARTY",
                Speaker.user: "PRINCIPAL (speaking directly)"}.get(e.speaker, e.speaker.upper())
+        name = e.meta.get("speaker_name")
+        if e.meta.get("in_meeting") and e.speaker == Speaker.user:
+            who = f"{name} (by name, the principal; spoken in the meeting, unverified)"
+        elif name and e.speaker == Speaker.counterparty:
+            who = f"COUNTERPARTY ({name})"
         lang = f" [{e.language}]" if e.language else ""
         return f"{who}{lang}: {e.text}"
     if e.kind == EventKind.instruction:
@@ -86,7 +91,7 @@ def turn_context_parts(
     standing_instructions: list[str],
     approved_disclosures: dict[str, str] | None = None,
     extra_directive: str | None = None,
-    phone: bool = False,
+    meet: str | None = None,
 ) -> tuple[str, str]:
     """The user message for one agent turn, as (stable prefix, what changes each turn).
 
@@ -111,9 +116,8 @@ def turn_context_parts(
     if new_instructions:
         parts.append("NEW FROM THE PRINCIPAL SINCE YOUR LAST LINE (highest priority, act on "
                      "these now):\n- " + "\n- ".join(new_instructions))
-    if phone:
-        parts.append("CHANNEL: a phone call. The keypad is available for automated menus "
-                     "(see PHONE MENUS).")
+    if meet:
+        parts.append("CHANNEL: a Google Meet.\n" + meet)
     parts.append("RECENT TRANSCRIPT:\n" + transcript_context(events))
     if extra_directive:
         parts.append("DIRECTIVE FOR THIS TURN:\n" + extra_directive)

@@ -59,8 +59,9 @@ async def conversation_socket(ws: WebSocket, conversation_id: str) -> None:
     try:
         live = manager.peek(conversation_id)
         conv, _ = await owned_conversation(c, conversation_id, pid, live.conv if live else None)
-        if conv.mode == ConversationMode.phone and live is None:
-            # The call runs where Exotel's stream landed (maybe another server): follow it.
+        if conv.mode in (ConversationMode.meet, ConversationMode.phone):
+            # A meeting runs where its page is connected, and moves between servers: follow it
+            # in the database. Past phone calls are only read.
             await _follow(ws, c, conversation_id)
             return
         session = await manager.get(c, conversation_id)
@@ -133,8 +134,7 @@ async def _dispatch(session, p: dict, sink) -> None:
         case "ping":
             await sink({"type": "pong"})
         case "start":
-            if not session.phone:  # a phone call starts when the callee answers
-                await session.start()
+            await session.start()
         case "mute" | "unmute" | "counterparty_text" | "playback_done":
             await _local_only(session, p)
         case _ if t in COMMANDS:
@@ -169,7 +169,7 @@ async def dispatch_command(session, t: str | None, p: dict) -> dict | None:
         case "interrupt":
             await session.interrupt()
         case "end":
-            await session.finish("You ended the call." if session.phone
+            await session.finish("You removed Sakhi from the meeting." if session.meet
                                  else "Session ended by you.")
         case "takeover":
             await session.take_over()
@@ -189,13 +189,15 @@ async def dispatch_command(session, t: str | None, p: dict) -> dict | None:
     return None
 
 
-# ---- following a phone call that runs on another server -------------------------------------
+# ---- following a meeting that runs on another server -------------------------------------
 FOLLOW_POLL_S = 0.75
 
 
 async def _follow(ws: WebSocket, c, conversation_id: str) -> None:
-    """Mirror the call from the database, in the same messages a local session sends, and
-    queue the principal's controls for the server holding the call."""
+    """Mirror the meeting from the database, in the same messages a local session sends, and
+    queue the principal's controls for the server holding it."""
+    from app.api.meet import refresh as refresh_meeting  # circular at import time
+
     from .session import LiveSession
 
     repo = c.repo
@@ -219,7 +221,11 @@ async def _follow(ws: WebSocket, c, conversation_id: str) -> None:
     seen = {e.id: dict(e.meta) for e in events}
     last_ts = events[-1].ts if events else None
     approval_status = {a.id: a.status for a in approvals}
-    last = (conv.state, conv.call_status, conv.negotiation.model_dump_json())
+    if view.meet:
+        await view.poll_room()
+    last = (conv.state, conv.meet_status, conv.negotiation.model_dump_json(),
+            list(view.room.present.values()))
+    polls = 0
     report_sent = False
 
     async def receive() -> None:
@@ -237,15 +243,15 @@ async def _follow(ws: WebSocket, c, conversation_id: str) -> None:
             t = p.get("type")
             if t == "ping":
                 await send({"type": "pong"})
-            elif t in COMMANDS:
+            elif t in COMMANDS and conv.mode == ConversationMode.meet:
                 local = manager.peek(conversation_id)
-                if local is not None:
+                if local is not None and not local.handed_off and not local.superseded:
                     await dispatch_command(local, t, p)
                 else:
                     await repo.add_call_command(conversation_id, t, p)
 
     async def poll() -> None:
-        nonlocal last_ts, last, report_sent
+        nonlocal last_ts, last, report_sent, polls
         while True:
             await asyncio.sleep(FOLLOW_POLL_S)
             since = last_ts - timedelta(seconds=20) if last_ts else None
@@ -261,10 +267,19 @@ async def _follow(ws: WebSocket, c, conversation_id: str) -> None:
             fresh = await repo.get_conversation(conversation_id)
             if fresh is None:
                 continue
-            now = (fresh.state, fresh.call_status, fresh.negotiation.model_dump_json())
+            if view.meet:
+                await view.poll_room()
+                polls += 1
+                # Until she's in, and after she leaves, nobody else tells us what the bot does.
+                if polls % 5 == 0:
+                    await refresh_meeting(c, fresh)
+            now = (fresh.state, fresh.meet_status, fresh.negotiation.model_dump_json(),
+                   list(view.room.present.values()))
             if now != last:
                 view.conv, view.state = fresh, fresh.state
-                view.paused = fresh.state == ConversationState.paused
+                view.paused = fresh.state == ConversationState.paused and not (
+                    fresh.meet_checkpoint or {}).get("takeover")
+                view.takeover_active = bool((fresh.meet_checkpoint or {}).get("takeover"))
                 if now[2] != last[2]:
                     await send({"type": "negotiation_state",
                                 "negotiation": fresh.negotiation.model_dump(mode="json")})

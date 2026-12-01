@@ -11,16 +11,15 @@ from app.api import (
     approvals,
     billing,
     conversations,
+    meet,
     missions,
     profiles,
-    telephony,
     transcribe,
 )
 from app.core.auth import router as auth_router
 from app.core.deps import get_container
 from app.core.errors import AppError
-from app.realtime import telephony as telephony_stream
-from app.realtime import websocket_manager
+from app.realtime import meet_stream, websocket_manager
 from app.realtime.session_manager import manager
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -58,7 +57,8 @@ async def health() -> dict:
                    "tts_model": c.settings.sarvam_tts_model,
                    "stt_model": c.settings.sarvam_stt_model},
         "database": {"provider": c.repo.name, "configured": c.settings.db_configured},
-        "phone": {"configured": c.settings.phone_available and c.telephony is not None},
+        "meet": {"configured": c.settings.meet_configured and c.meet is not None
+                 and c.voice_available},
     }
 
 
@@ -69,6 +69,6 @@ app.include_router(conversations.router)
 app.include_router(approvals.router)
 app.include_router(billing.router)
 app.include_router(transcribe.router)
-app.include_router(telephony.router)
+app.include_router(meet.router)
 app.include_router(websocket_manager.router)
-app.include_router(telephony_stream.router)
+app.include_router(meet_stream.router)

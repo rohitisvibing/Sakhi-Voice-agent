@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { Bot, ChevronDown, Mic, Pencil, Phone, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { Bot, ChevronDown, Mic, Pencil, RotateCcw, Video, Volume2, VolumeX } from "lucide-react";
 import { api } from "@/services/api";
-import type { ConversationMode, Mission, Recipient } from "@/types/api";
+import type { ConversationMode, Mission } from "@/types/api";
 import { AgentOrb } from "@/components/orb/AgentOrb";
 import { AmbientGlow } from "@/components/shell/AmbientGlow";
 import { Button } from "@/components/ui/button";
@@ -14,8 +14,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { ErrorNote } from "@/components/shell/ErrorNote";
 import { DealLine, dealFrom } from "@/components/viz/DealLine";
 import { cn } from "@/lib/utils";
-import { RecipientPicker } from "./RecipientPicker";
-import { ConfirmCallSheet } from "./ConfirmCallSheet";
+import { AddToMeet } from "./AddToMeet";
 
 function Plan({ mission }: { mission: Mission }) {
   const b = mission.brief!;
@@ -65,7 +64,7 @@ function Plan({ mission }: { mission: Mission }) {
 const MODES: { mode: ConversationMode; label: string; hint: string; icon: typeof Bot }[] = [
   { mode: "simulated", label: "Practice", hint: "An AI plays the other side", icon: Bot },
   { mode: "live", label: "In person", hint: "Hold this phone near the other person", icon: Mic },
-  { mode: "phone", label: "Phone call", hint: "Sakhi calls them", icon: Phone },
+  { mode: "meet", label: "Google Meet", hint: "Sakhi joins your meeting", icon: Video },
 ];
 
 export function AgentPreparation({ id }: { id: string }) {
@@ -77,9 +76,7 @@ export function AgentPreparation({ id }: { id: string }) {
   const [voice, setVoice] = useState(true);
   const [plan, setPlan] = useState(false);
   const speechOk = health.data?.speech.configured ?? false;
-  const phoneOk = (health.data?.phone?.configured ?? false) && speechOk;
-  const [recipient, setRecipient] = useState<Recipient | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const meetOk = health.data?.meet?.configured ?? false;
   const started = useRef(false);
 
   const prepare = useMutation({
@@ -91,16 +88,6 @@ export function AgentPreparation({ id }: { id: string }) {
     // Straight into the call: the workspace starts it as soon as it connects.
     onSuccess: (c) => router.push(`/conversations/${c.id}?autostart=1`),
   });
-  // A phone call: create it, then dial only now that the person has confirmed who to call.
-  const call = useMutation({
-    mutationFn: async () => {
-      const c = await api.createConversation(id, "phone", true, recipient!);
-      await api.dial(c.id);
-      return c;
-    },
-    onSuccess: (c) => router.push(`/conversations/${c.id}`),
-  });
-
   const m = mission.data;
   useEffect(() => {
     if (m && !m.brief && m.status !== "draft" && !started.current) {
@@ -145,15 +132,17 @@ export function AgentPreparation({ id }: { id: string }) {
           className="w-full"
         >
           <p className="text-meta text-ink-3">{m.spec.title}</p>
+{mode !== "meet" && (
           <blockquote lang={m.brief!.opening_language === "English" ? "en" : undefined} className="mx-auto mt-3 max-w-[30ch] font-serif text-[1.75rem] leading-[1.2] text-ink sm:text-[2rem]">
             &ldquo;{m.brief!.opening_statement}&rdquo;
           </blockquote>
+          )}
 
           {deal && <DealLine deal={deal} className="mx-auto mt-10 max-w-md text-left" />}
 
           <div className="mt-10 flex items-center justify-center gap-2">
             <div role="radiogroup" aria-label="Who's on the other end" className="flex rounded-full bg-surface/80 p-1 ring-1 ring-line">
-              {MODES.filter((x) => x.mode !== "phone" || phoneOk).map(({ mode: v, label, hint, icon: Icon }) => (
+              {MODES.filter((x) => x.mode !== "meet" || meetOk).map(({ mode: v, label, hint, icon: Icon }) => (
                 <button
                   key={v}
                   type="button"
@@ -162,7 +151,7 @@ export function AgentPreparation({ id }: { id: string }) {
                   title={hint}
                   onClick={() => setMode(v)}
                   className={cn(
-                    "flex min-h-10 items-center gap-2 rounded-full px-3 text-meta text-ink-2 transition-colors hover:text-ink sm:px-4",
+                    "flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-meta text-ink-2 transition-colors hover:text-ink sm:px-4",
                     mode === v && "bg-elevated text-ink",
                   )}
                 >
@@ -170,7 +159,7 @@ export function AgentPreparation({ id }: { id: string }) {
                 </button>
               ))}
             </div>
-            {mode !== "phone" && (
+            {mode !== "meet" && (
             <IconButton
               label={!speechOk ? "Voice needs a Sarvam key" : voice ? "Voice on" : "Text only"}
               icon={voice && speechOk ? Volume2 : VolumeX}
@@ -181,27 +170,8 @@ export function AgentPreparation({ id }: { id: string }) {
             )}
           </div>
 
-          {mode === "phone" ? (
-            <>
-              <RecipientPicker suggestedName={m.spec.counterparty.name} onChange={setRecipient} />
-              <Button
-                size="lg"
-                onClick={() => setConfirming(true)}
-                disabled={!recipient}
-                className="mt-8 h-14 rounded-full px-10 text-lead shadow-[0_10px_50px_-10px_rgb(157_176_255/0.7)]"
-              >
-                <Phone className="size-5" aria-hidden /> {recipient ? `Call ${recipient.name}` : "Call"}
-              </Button>
-              <ConfirmCallSheet
-                recipient={recipient}
-                objective={m.spec.objective}
-                open={confirming}
-                calling={call.isPending}
-                error={call.error}
-                onOpenChange={setConfirming}
-                onConfirm={() => call.mutate()}
-              />
-            </>
+          {mode === "meet" ? (
+            <AddToMeet missionId={id} objective={m.spec.objective} />
           ) : (
             <>
               <ErrorNote error={open.error} className="mx-auto mt-6 max-w-md text-left" />

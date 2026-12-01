@@ -32,7 +32,7 @@ function meFrom(s: Session): Me {
   return { id: s.user.id, name: m.full_name ?? m.name ?? null, email: s.user.email ?? null, avatar: m.avatar_url ?? m.picture ?? null };
 }
 
-const PUBLIC_PATHS = ["/legal"];
+const PUBLIC_PATHS = ["/legal", "/meet-bot"];
 
 function PathWatcher({ onChange }: { onChange: (path: string) => void }) {
   const pathname = usePathname();

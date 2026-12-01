@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+from functools import partial
 
 import httpx
 from pydantic import ValidationError
@@ -20,8 +21,12 @@ RETRY_STATUSES = {429, 500, 502, 503, 504}
 # Live lines need speed, not deliberation: hidden reasoning tripled turn latency.
 NO_REASONING_ROLES = {"live", "simulator"}
 LIVE_TASKS = {"turn", "state", "simulate", "persona"}
-# Drafting a mission: a hard limit per try, and only one retry.
+# Drafting a mission: someone is watching a loading screen, so a stall gets a backup at once.
 DRAFT_TASKS = {"extract", "refine"}
+
+
+def _transient(e: BaseException | None) -> bool:
+    return not isinstance(e, ProviderError) or e.retryable
 
 
 def _parse_json(raw: str) -> dict:
@@ -111,6 +116,93 @@ class OpenRouterProvider(LLMProvider):
         raise ProviderError(ErrorKind.upstream, "OpenRouter request failed.",
                             provider="OpenRouter", retryable=True)
 
+    async def _stream(self, body: dict, began: asyncio.Event) -> str:
+        """One streamed completion. Sets `began` at the first word (keep-alives don't count)."""
+        out: list[str] = []
+        finished = False
+        async with self._http().stream("POST", "/chat/completions",
+                                       json={**body, "stream": True},
+                                       timeout=self.settings.llm_timeout_draft_s) as r:
+            if r.status_code >= 400:
+                await r.aread()
+                ra = r.headers.get("retry-after")
+                raise from_http_status("OpenRouter", r.status_code, r.text,
+                                       float(ra) if ra else None)
+            async for line in r.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                chunk = json.loads(data)
+                if chunk.get("error"):
+                    err = chunk["error"]
+                    code = err.get("code")
+                    raise from_http_status("OpenRouter", code if isinstance(code, int) else 502,
+                                           str(err.get("message", "")))
+                for ch in chunk.get("choices") or []:
+                    if text := (ch.get("delta") or {}).get("content"):
+                        out.append(text)
+                        began.set()
+                    finished = finished or bool(ch.get("finish_reason"))
+        if not finished or not out:
+            raise ProviderError(ErrorKind.upstream, "OpenRouter ended the reply early.",
+                                provider="OpenRouter", retryable=True)
+        return "".join(out)
+
+    async def _chat_raced(self, messages: list[dict], *, role: Role, temperature, max_tokens,
+                          response_format: dict | None) -> str:
+        """Start one draft; if it stalls, start another elsewhere and keep whichever ends first."""
+        s = self.settings
+        body: dict = {
+            "model": s.model_for(role), "messages": messages,
+            "temperature": s.llm_temperature if temperature is None else temperature,
+            "max_tokens": max_tokens or s.llm_max_tokens,
+        }
+        if response_format:
+            body["response_format"] = response_format
+        began = asyncio.Event()
+        first = asyncio.create_task(self._stream(body, began))
+        word = asyncio.create_task(began.wait())
+        tasks = [first]
+        try:
+            async with asyncio.timeout(s.llm_timeout_draft_s):
+                await asyncio.wait({first, word}, timeout=s.llm_hedge_after_s,
+                                   return_when=asyncio.FIRST_COMPLETED)
+                if began.is_set() and not first.done():
+                    await asyncio.wait({first}, timeout=s.llm_hedge_slow_s)
+                if first.done() and (not first.exception() or not _transient(first.exception())):
+                    return first.result()
+                log.warning("draft stalled or failed; racing a second one")
+                backup = {**body, "provider": {"ignore": [s.llm_hedge_ignore]}} \
+                    if s.llm_hedge_ignore else body
+                tasks.append(asyncio.create_task(self._stream(backup, asyncio.Event())))
+                pending = {t for t in tasks if not t.done()}
+                while pending:
+                    done, pending = await asyncio.wait(pending,
+                                                       return_when=asyncio.FIRST_COMPLETED)
+                    for t in done:
+                        if not t.exception():
+                            return t.result()
+                raise first.exception()
+        except (httpx.HTTPError, TimeoutError, ValueError) as e:
+            raise ProviderError(ErrorKind.upstream, "Could not reach OpenRouter.",
+                                provider="OpenRouter", retryable=True) from e
+        finally:
+            for t in (*tasks, word):
+                t.cancel()
+            await asyncio.gather(*tasks, word, return_exceptions=True)
+
+    async def _chat_draft(self, messages: list[dict], **kw) -> str:
+        try:
+            return await self._chat_raced(messages, **kw)
+        except ProviderError as e:
+            if not _transient(e):
+                raise
+            log.warning("both drafts failed (%s); one last try", e)
+        return await self._chat(messages, deadline=self.settings.llm_timeout_draft_s, retries=0,
+                                **kw)
+
     async def complete_json(self, schema: type[T], messages: list[Message], *, task: str,
                             role: Role = "conversation", temperature=None, max_tokens=None) -> T:
         json_schema = schema.model_json_schema()
@@ -130,12 +222,11 @@ class OpenRouterProvider(LLMProvider):
         last_err: Exception | None = None
         for attempt in range(3):
             try:
-                raw = await self._chat(
-                    msgs, role=role, temperature=temperature, max_tokens=max_tokens,
-                    response_format=fmt,
-                    timeout=self.settings.llm_timeout_live_s if task in LIVE_TASKS else None,
-                    deadline=self.settings.llm_timeout_draft_s if draft else None,
-                    retries=1 if draft else None)
+                send = self._chat_draft if draft else partial(
+                    self._chat,
+                    timeout=self.settings.llm_timeout_live_s if task in LIVE_TASKS else None)
+                raw = await send(msgs, role=role, temperature=temperature, max_tokens=max_tokens,
+                                 response_format=fmt)
             except ProviderError as e:
                 # Some models reject json_schema; fall back to json_object once.
                 if fmt["type"] == "json_schema" and e.kind == ErrorKind.upstream \

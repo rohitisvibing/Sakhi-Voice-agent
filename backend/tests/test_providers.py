@@ -208,3 +208,24 @@ async def test_translation_passes_an_explicit_language_when_tag_is_missing():
     out = await SarvamTranslator(s(sarvam_api_key="k")).to_english("ಬಾಡಿಗೆ", "auto")
     assert out == "The rent"
     assert _json.loads(route.calls[0].request.content)["source_language_code"] == "kn-IN"
+
+
+async def test_a_hung_draft_is_cut_off_and_retried_once():
+    import asyncio
+
+    from app.core.errors import ProviderError
+
+    p = OpenRouterProvider(s(openrouter_api_key="k", llm_timeout_draft_s=0.05))
+    tries = 0
+
+    class Hung:
+        async def post(self, *a, **k):
+            nonlocal tries
+            tries += 1
+            await asyncio.sleep(30)
+
+    p._client = Hung()
+    with pytest.raises(ProviderError):
+        await p._chat([], role="extraction", temperature=0, max_tokens=10, response_format=None,
+                      deadline=0.05, retries=1)
+    assert tries == 2

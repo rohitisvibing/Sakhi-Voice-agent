@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     llm_timeout_s: float = 60.0
     # Live turns (agent reply, simulated counterparty) must not hang the call: fail fast, retry.
     llm_timeout_live_s: float = 20.0
+    # Someone is watching a loading screen while a draft is written: give up on a hung try sooner.
+    llm_timeout_draft_s: float = 30.0
 
     # Speech (Sarvam)
     sarvam_api_key: str = ""

@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowUp, Loader2, Mic, SlidersHorizontal, Square } from "lucide-react";
 import { api } from "@/services/api";
@@ -20,6 +20,7 @@ const field =
 /** The home question. What you type here becomes a mission to review. */
 export function MissionComposer({ greeting }: { greeting?: string }) {
   const router = useRouter();
+  const qc = useQueryClient();
   const params = useSearchParams();
   const templateId = params.get("template");
   const templates = useQuery({ queryKey: ["templates"], queryFn: api.templates });
@@ -47,6 +48,7 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
     if (!text) setText(template.prompt_example);
   }
 
+  const movedOn = useRef(false);
   const extract = useMutation({
     mutationFn: () =>
       api.extract({
@@ -56,8 +58,40 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
         languages: languages.length ? languages : undefined,
         template_id: templateId ?? undefined,
       }),
-    onSuccess: (m) => router.push(`/missions/${m.id}/review`),
+    onSuccess: (m) => {
+      qc.setQueryData(["mission", m.id], m);
+      void qc.invalidateQueries({ queryKey: ["missions"] });
+      setText("");
+      // Whoever moved on finds the draft in their list; don't pull them off another page.
+      if (!movedOn.current) router.push(`/missions/${m.id}/review`);
+    },
   });
+
+  const [background, setBackground] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const moveOn = () => {
+    movedOn.current = true;
+    setBackground(true);
+  };
+  // Runs when this page is left; the router keeps it alive, hidden, so it can come back.
+  useEffect(
+    () => () => {
+      movedOn.current = true;
+      setBackground(true);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!extract.isPending) return;
+    const t = setTimeout(() => setSlow(true), 10_000);
+    return () => clearTimeout(t);
+  }, [extract.isPending]);
+  const submit = () => {
+    movedOn.current = false;
+    setBackground(false);
+    setSlow(false);
+    extract.mutate();
+  };
 
   const ready = text.trim().length >= 8 && !extract.isPending && dictation.status === "idle";
 
@@ -83,7 +117,7 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
         className="mt-8"
         onSubmit={(e) => {
           e.preventDefault();
-          if (ready) extract.mutate();
+          if (ready) submit();
         }}
       >
         <div className="rounded-3xl bg-surface/80 ring-1 ring-line backdrop-blur-sm transition-shadow focus-within:ring-aurora/50 focus-within:shadow-[0_0_60px_-20px_rgb(157_176_255/0.5)]">
@@ -96,7 +130,7 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) extract.mutate();
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) submit();
             }}
             placeholder="Get my rent down from ₹35,000 to ₹30,000. Never above ₹32,000 without asking me. Kannada if he prefers."
             className="block min-h-36 w-full resize-none bg-transparent px-5 pt-5 text-lead leading-relaxed text-ink placeholder:text-ink-3 focus:outline-none sm:min-h-40"
@@ -180,9 +214,15 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
       </form>
 
       <ErrorNote error={extract.error} className="mt-6" />
+      {extract.isPending && background && (
+        <p role="status" className="mt-6 flex items-center gap-2 text-meta text-ink-2">
+          <Loader2 className="size-4 animate-spin text-aurora" aria-hidden />
+          Still drafting. It will appear in your missions below.
+        </p>
+      )}
 
       <AnimatePresence>
-        {extract.isPending && (
+        {extract.isPending && !background && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -193,6 +233,18 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
             <div className="size-56">
               <AgentOrb state="preparing" label="Building the mission" />
             </div>
+            {slow && (
+              <div className="absolute inset-x-4 bottom-[calc(3rem+env(safe-area-inset-bottom))] flex flex-col items-center gap-4 text-center">
+                <p className="text-body text-ink-2">This is taking longer than usual.</p>
+                <button
+                  type="button"
+                  onClick={moveOn}
+                  className="min-h-11 rounded-full px-5 text-body text-ink ring-1 ring-line hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aurora"
+                >
+                  Finish in background
+                </button>
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

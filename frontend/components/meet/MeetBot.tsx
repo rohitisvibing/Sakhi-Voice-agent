@@ -72,7 +72,9 @@ export function MeetBot() {
             silence();
             break;
           case "rollover":
-            ready = false;
+            // Reconnect now: on Vercel the old socket takes many seconds to finish closing.
+            silence();
+            connect();
             sock.close();
             break;
           case "bye":

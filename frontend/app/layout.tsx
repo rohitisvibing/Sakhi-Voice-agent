@@ -11,7 +11,7 @@ const devanagari = Noto_Sans_Devanagari({ variable: "--font-devanagari", subsets
 
 export const metadata: Metadata = {
   title: "Sakhi",
-  description: "Tell her what you want. She makes the call.",
+  description: "Say it once. Sakhi says it in their language.",
 };
 
 export const viewport: Viewport = {

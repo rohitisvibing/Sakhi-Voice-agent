@@ -1463,6 +1463,11 @@ class LiveSession:
         if res.authorise_amounts and plan:
             self.authorised_amounts |= {o.amount for o in plan.offers_made if o.amount}
             self.authorised_amounts |= set(extract_amounts(plan.response_text))
+        if decision.decision.value == "rejected" and plan:
+            # A "no" withdraws any earlier permission for those figures (e.g. from a nudge).
+            refused = {o.amount for o in plan.offers_made if o.amount}
+            refused |= set(extract_amounts(plan.response_text + " " + approval.proposed))
+            self.authorised_amounts -= refused
         if res.commitment:
             self.commitment_approved = True
             self.negotiation.commitments.append(res.commitment)

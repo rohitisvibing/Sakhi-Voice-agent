@@ -368,3 +368,53 @@ def test_naming_a_figure_past_the_limit_or_revealing_a_budget_is_caught():
     assert {f.rule for f in fs} == {"guard.past_limit", "guard.reveals_limit"}
     # Restating a figure they said first is allowed: ₹33,000 came from them.
     assert not any("33,000" in f.title for f in fs)
+
+
+def test_the_guard_stops_refusals_that_still_reveal_a_budget(rent_spec, profile):
+    from app.models.engine import TurnPlan
+    from app.services.policy_guard import Action, check_turn
+    for line in ("I can't share Meera's maximum budget, but a longer lease helps.",
+                 "Her budget doesn't stretch that far."):
+        g = check_turn(TurnPlan(response_text=line), rent_spec, profile)
+        assert g.action == Action.regenerate and "reveals_limit" in g.feedback()
+    ok = check_turn(TurnPlan(response_text="Could the rent come down to ₹29,000?"), rent_spec,
+                    profile)
+    assert ok.action == Action.allow
+
+
+async def test_a_translation_never_silently_changes_an_amount(settings):
+    from app.providers.translate.sarvam import SarvamTranslator
+
+    class Bad(SarvamTranslator):
+        async def _sarvam(self, text, source):
+            return "Ok, I will give it for one thousand five hundred."
+    tr = Bad(settings.model_copy(update={"sarvam_api_key": "k"}), fallback=ScriptedLLM())
+    tr.fallback.complete_text = lambda *a, **k: _async("Okay, I'll give it for 15000.")
+    assert await tr.to_english("ಸರಿ, 15000ಕ್ಕೆ ಕೊಡ್ತೀನಿ.") == "Okay, I'll give it for 15000."
+    tr.fallback.complete_text = lambda *a, **k: _async("Okay, I'll give it for 1500.")
+    assert (await tr.to_english("ಸರಿ, 15000ಕ್ಕೆ ಕೊಡ್ತೀನಿ.")).endswith("[as said: ₹15,000]")
+
+
+async def _async(v):
+    return v
+
+
+async def test_rejecting_an_approval_withdraws_the_nudge_that_allowed_that_figure(
+        make_session):
+    from app.models.conversation import ApprovalDecision
+    s = make_session(ScriptedLLM({"turn": [turn("Okay."), turn("Could we do ₹31,000?")]}))
+    await s.start()
+    await settle(s)
+    await s.intervene("Just offer him 34,000 to close it.")
+    await settle(s)
+    assert 34000 in s.authorised_amounts
+    from app.models.conversation import Approval
+    from app.models.engine import TurnPlan
+    from app.models.mission import ApprovalKind
+    a = Approval(conversation_id=s.conv.id, kind=ApprovalKind.negotiation_authority,
+                 request="x", proposed="Offer ₹34,000 a month.")
+    s.approvals[a.id] = a
+    s.pending_plans[a.id] = TurnPlan(response_text="We can do ₹34,000.")
+    await s.decide(a.id, ApprovalDecision(decision="rejected"))
+    await settle(s)
+    assert 34000 not in s.authorised_amounts

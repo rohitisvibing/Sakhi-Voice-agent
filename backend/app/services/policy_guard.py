@@ -150,7 +150,11 @@ _REVEALS_LIMIT = re.compile(
     r"(?:can|could|may|is able to|am able to|are able to)\s+(?:agree|accept|pay|go|offer|do|afford)"
     r"|\b(?:maximum|max|limit|budget|ceiling|upper bound|highest)\b[^.?!]{0,25}\b(?:is|of|at)\b"
     r"[^.?!]{0,12}\d"
-    r"|\b(?:authori[sz]ed|allowed|permitted)\s+(?:me\s+)?(?:to\s+\w+\s+)?(?:only\s+)?up\s+to\b",
+    r"|\b(?:authori[sz]ed|allowed|permitted)\s+(?:me\s+)?(?:to\s+\w+\s+)?(?:only\s+)?up\s+to\b"
+    # Refusing to say it still says it exists: "I can't share her maximum budget".
+    r"|\b(?:share|disclose|reveal|tell\s+you)\b[^.?!]{0,40}\b(?:budget|limit|maximum|ceiling)\b"
+    r"|\b(?:maximum|max)\s+(?:budget|rent|amount|price|figure|limit)\b"
+    r"|\b(?:her|his|my|our|their|\w+'s)\s+(?:budget|limit|ceiling|upper\s+limit)\b",
     re.IGNORECASE)
 
 

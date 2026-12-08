@@ -202,6 +202,13 @@ Setup: run `supabase/migrations/20261202000000_google_meet.sql` **before** deplo
 
 Phone calls (Exotel) were removed. Past ones still open, read-only.
 
+### Sakhi Intelligence
+
+Every conversation is traced (speech, recognition, model, orchestration, synthesis, playback,
+state), diagnosed by a root-cause engine, and evaluated. Admins open real traces at
+`/intelligence`; a public demo with synthetic data lives at `/intelligence/demo`. See
+[INTELLIGENCE.md](INTELLIGENCE.md) for the architecture, event schema, metrics and setup.
+
 ## Tests
 
 ```bash

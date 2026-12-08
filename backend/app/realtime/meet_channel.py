@@ -48,6 +48,8 @@ class MeetChannel(CounterpartyChannel):
         tts = session.c.meet_tts or session.c.tts
         started, total, buf = time.monotonic(), 0, bytearray()
         ev = self._done[event.id] = asyncio.Event()
+        spans = session.audio_spans(event, event.speaker, voice=voice, provider=tts.name)
+        first = True
 
         async def out(pcm: bytes) -> None:
             await self.send({"type": "audio", "turn": event.id, "rate": tts.sample_rate,
@@ -55,6 +57,9 @@ class MeetChannel(CounterpartyChannel):
 
         try:
             async for pcm in tts.synthesize(event.text, voice):
+                if first:
+                    first = False
+                    spans.first_audio()
                 total += len(pcm)
                 buf += pcm
                 while len(buf) >= CHUNK:
@@ -63,11 +68,20 @@ class MeetChannel(CounterpartyChannel):
             if buf:
                 await out(bytes(buf[:len(buf) // 2 * 2]))
             await self.send({"type": "end", "turn": event.id})
+            spans.synth_done(audio_s=total / 2 / tts.sample_rate)
             remaining = max(0.5, total / 2 / tts.sample_rate - (time.monotonic() - started))
-            with contextlib.suppress(TimeoutError):
+            try:
                 await asyncio.wait_for(ev.wait(), timeout=remaining + 4)
+                spans.done(confirmed=True)
+            except TimeoutError:
+                spans.done(confirmed=False)
         except asyncio.CancelledError:
+            spans.synth_done(cancelled=True)
+            spans.done(cancelled=True)
             await self.send({"type": "clear"})
+            raise
+        except Exception as e:
+            spans.synth_done(error=str(e))
             raise
         finally:
             self._done.pop(event.id, None)

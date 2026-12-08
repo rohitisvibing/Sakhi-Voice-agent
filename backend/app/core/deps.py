@@ -57,9 +57,20 @@ def build_container(settings: Settings | None = None) -> Container:
         repo = MemoryRepository(seed_principal_id=s.default_principal_id)
     llm = DemoLLM() if use_demo else OpenRouterProvider(s)
     meet_tts = SarvamTTS(s.model_copy(update={"sarvam_tts_sample_rate": MEET_SAMPLE_RATE}))
+    _telemetry(s, repo)
     return Container(settings=s, llm=llm, stt=SarvamSTT(s), tts=SarvamTTS(s), repo=repo,
                      translator=SarvamTranslator(s, fallback=llm), meet_tts=meet_tts,
                      meet=Recall(s) if s.meet_configured else None)
+
+
+def _telemetry(s: Settings, repo: Repository) -> None:
+    from app.telemetry import recorder
+    from app.telemetry.langfuse import exporter
+
+    recorder.install(recorder.Recorder(
+        enabled=s.telemetry_enabled, sample_rate=s.telemetry_sample_rate,
+        capture_io=s.telemetry_capture_io, retention_days=s.telemetry_retention_days,
+        sink=repo.add_spans, exporter=exporter(s), pruner=repo.prune_spans))
 
 
 _container: Container | None = None

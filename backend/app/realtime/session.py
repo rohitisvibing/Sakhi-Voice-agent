@@ -51,6 +51,7 @@ from app.services.conversation_manager import (
 )
 from app.services.meeting import Room, introduction, is_backchannel, is_named, should_reply
 from app.services.policy_guard import extract_amounts
+from app.telemetry import recorder as telemetry
 
 from .audio_buffer import AudioBuffer
 from .counterparty import BrowserMicChannel, CounterpartyChannel, SimulatedChannel
@@ -162,6 +163,10 @@ class LiveSession:
         self.stt_retry_at = 0.0
         self.deaf = False
         self._hearing_failed_at: float | None = None
+        # Telemetry: when the other side stopped speaking (epoch ms), for response latency.
+        self._turn_from: tuple[float, str] | None = None
+        self._vad: dict[Any, dict] = {}   # Sarvam utterance -> VAD and partial timings
+        self._vad_end: dict[str, float] = {}  # our utterance id -> when its speech ended
         self.speaking_turn: str | None = None
         self.report_task: asyncio.Task | None = None
         self.finish_done = False
@@ -404,6 +409,12 @@ class LiveSession:
         payload = err.to_dict() if isinstance(err, AppError) else {
             "kind": "upstream", "message": err, "retryable": False}
         payload["fatal"] = fatal
+        telemetry.get().record(
+            "orchestration", f"error: {payload.get('kind')}", start=telemetry.now_ms(),
+            status="error", provider=(payload.get("provider") or None),
+            error=str(payload.get("message") or ""),
+            attrs={"kind": payload.get("kind"), "retryable": payload.get("retryable"),
+                   "fatal": fatal})
         await self.emit({"type": "error", "error": payload})
 
     def schedule(self, coro: Coroutine, kind: str) -> None:
@@ -472,6 +483,8 @@ class LiveSession:
             event = TranscriptEvent(conversation_id=self.conv.id, speaker=speaker, text=text,
                                     language=language, source="voice" if self.voice_enabled
                                     else "text")
+        if speaker == Speaker.counterparty:
+            telemetry.get().set_turn(event.id)  # the simulated other side's line opens a turn
         if en and en.strip() and en.strip() != event.text.strip():
             event.meta["en"] = en.strip()
         await self.add_event(event)
@@ -507,7 +520,15 @@ class LiveSession:
                     await self.system(f"{e.message} Showing text only for this line.")
             return
         if not (self.voice_enabled and self.sinks):
-            await asyncio.sleep(reading_time if self.sinks else 0)
+            # Text only: the line is "heard" as it appears; no speech stages exist.
+            pb = self.audio_spans(event, speaker, text_only=True)
+            pb.first_audio()
+            try:
+                await asyncio.sleep(reading_time if self.sinks else 0)
+            except asyncio.CancelledError:
+                pb.done(cancelled=True)
+                raise
+            pb.done()
             return
         voice = self._voice_for(speaker, event.language)
         tts = self.c.tts
@@ -515,6 +536,8 @@ class LiveSession:
         self.playback[event.id] = done
         total, seq, first_at = 0, 0, None
         started = time.monotonic()
+        pb = self.audio_spans(event, speaker, voice=voice, provider=self.c.tts.name,
+                              prerendered=audio is not None)
 
         async def chunks():
             if audio is not None:
@@ -533,22 +556,48 @@ class LiveSession:
                     first_at = time.monotonic()
                     self._log_gap(speaker, (first_at - started) * 1000,
                                   prerendered=audio is not None)
+                    pb.first_audio()
                 total += len(pcm)
                 await self.emit({"type": "audio", "turn_id": event.id, "speaker": speaker.value,
                                  "seq": seq, "sample_rate": tts.sample_rate,
                                  "data": base64.b64encode(pcm).decode()})
                 seq += 1
         except AppError as e:
+            pb.synth_done(error=e.message)
             await self.error(e)
             if e.kind == ErrorKind.unsupported_language:
                 await self.system(f"{e.message} Showing text only for this line.")
             await asyncio.sleep(reading_time)
             return
+        except asyncio.CancelledError:
+            pb.synth_done(cancelled=True, audio_s=total / 2 / tts.sample_rate)
+            pb.done(cancelled=True)
+            raise
         await self.emit({"type": "audio.end", "turn_id": event.id})
         duration = total / 2 / tts.sample_rate
+        pb.synth_done(audio_s=duration)
         elapsed = time.monotonic() - (first_at or time.monotonic())
-        with contextlib.suppress(TimeoutError):
+        try:
             await asyncio.wait_for(done.wait(), timeout=max(0.5, duration - elapsed) + 4)
+            pb.done(confirmed=True)
+        except TimeoutError:
+            pb.done(confirmed=False)
+        except asyncio.CancelledError:
+            pb.done(cancelled=True)
+            raise
+
+    def bind_telemetry(self) -> None:
+        """Spans recorded from this task on belong to this conversation. Private profile
+        values (never share / ask me first) are scrubbed from anything stored."""
+        from app.models.principal import Disclosure
+        secrets = [f.value for f in self.profile.fields
+                   if f.value and f.disclosure in (Disclosure.never, Disclosure.approval)]
+        telemetry.get().bind(self.conv.id, agent_id=self.mission.id,
+                             session_id=str(self.conv.meet_epoch) if self.meet else None,
+                             secrets=secrets)
+
+    def audio_spans(self, event: TranscriptEvent, speaker: Speaker, **kw) -> "AudioSpans":
+        return AudioSpans(self, event, speaker, **kw)
 
     def _log_gap(self, speaker: Speaker, tts_ms: float, *, prerendered: bool) -> None:
         """Latency: time to first audio, and the silence since the previous line ended."""
@@ -856,11 +905,22 @@ class LiveSession:
                                                 duration_seconds=int(self._meeting_age()))
             await self.c.repo.save_report(report)
             await self.emit({"type": "report.ready", "report": report.model_dump(mode="json")})
+            await self._analyse()
         except AppError as e:
             await self.error(e)
         except Exception as e:
             log.exception("report failed")
             await self.error(f"Could not generate the outcome report: {e}")
+
+    async def _analyse(self) -> None:
+        """Diagnose the finished conversation for Sakhi Intelligence (never fails the report)."""
+        if not self.c.settings.telemetry_enabled:
+            return
+        from app.telemetry import service
+        try:
+            await asyncio.wait_for(service.analyse_and_store(self.c, self.conv), 60)
+        except Exception as e:  # noqa: BLE001
+            log.warning("conversation analysis failed: %s", e)
 
     # ---- agent turns ---------------------------------------------------------------------
     def _inputs(self, directive: str | None, is_opening: bool = False,
@@ -897,7 +957,14 @@ class LiveSession:
                 log.warning("state update failed: %s", e)
                 return
             log.info("latency state_update=%.0fms", (time.monotonic() - t0) * 1000)
+            before = self.negotiation.phase
             self.negotiation = merge_delta(self.negotiation, delta, turn)
+            if self.negotiation.phase != before:
+                telemetry.get().record(
+                    "state", self.negotiation.phase, start=telemetry.now_ms(),
+                    attrs={"from": before, "to": self.negotiation.phase,
+                           "objective_met": self.negotiation.objective_met,
+                           "summary": self.negotiation.summary[:300]})
             await self.emit_negotiation()
 
         self._state_task = asyncio.create_task(run())
@@ -987,8 +1054,14 @@ class LiveSession:
         if translator is None:
             return
         try:
-            en = await translator.to_english(event.text, to_code(event.language, "auto")
-                                             if event.language else "auto")
+            async with telemetry.get().span("orchestration", "translate for you",
+                                            provider=getattr(translator, "name", None),
+                                            input=event.text,
+                                            attrs={"line": event.id}) as sp:
+                en = await translator.to_english(event.text, to_code(event.language, "auto")
+                                                 if event.language else "auto")
+                if sp.span is not None:
+                    sp.span.output = en
         except Exception as e:  # noqa: BLE001 - a missing translation must not stop the call
             log.warning("translation failed: %s", e)
             return
@@ -1045,6 +1118,11 @@ class LiveSession:
                                                decision.disclosure_key)
             self.approvals[approval.id] = approval
             self.pending_plans[approval.id] = plan
+            telemetry.get().record(
+                "orchestration", "approval requested", start=telemetry.now_ms(),
+                input=approval.request, output=approval.proposed,
+                attrs={"approval_id": approval.id, "kind": approval.kind.value,
+                       "reason": approval.reason, "human_intervention": True})
             self.negotiation.approval_required = True
             if approval.proposed_en is None and approval.proposed == plan.response_text:
                 approval.proposed_en = plan.response_text_en
@@ -1055,10 +1133,11 @@ class LiveSession:
                     approval.request_en = last_cp.meta.get("en")
             self._bg_task(self._save_approval(approval))
             self._drop_speculation()
-            hold_line = approval_manager.holding_line(plan)
-            self._start_state_update(hold_line, plan.response_language)
-            await self.speak(Speaker.agent, hold_line, plan.response_language,
-                             en=None if plan.response_language == "English"
+            hold_lang = self.spec.communication.spoken_language or plan.response_language
+            hold_line = approval_manager.holding_line(plan, hold_lang)
+            self._start_state_update(hold_line, hold_lang)
+            await self.speak(Speaker.agent, hold_line, hold_lang,
+                             en=None if hold_lang == "English"
                              else approval_manager.HOLDING_LINES["English"])
             await self.add_event(TranscriptEvent(
                 conversation_id=self.conv.id, speaker=Speaker.system, kind=EventKind.approval,
@@ -1179,6 +1258,14 @@ class LiveSession:
         event = await self.add_event(TranscriptEvent(
             conversation_id=self.conv.id, speaker=speaker, text=text.strip(),
             language=language, source=source, meta=meta))
+        rec = telemetry.get()
+        rec.set_turn(event.id)  # what she says next answers this line
+        heard_end = self._vad_end.pop(utterance_id, None) if utterance_id else None
+        self._turn_from = (heard_end or telemetry.now_ms(),
+                           "speech end (VAD)" if heard_end else "transcript arrived")
+        if source != "voice":
+            rec.record("user_speech", "typed line", start=telemetry.now_ms(),
+                       attrs={"typed": True, "speaker": speaker.value}, output=event.text)
         if self._needs_english(event):
             self._bg_task(self._translate(event))
         self.channel.heard_speech(self, final=True)
@@ -1216,6 +1303,9 @@ class LiveSession:
             await self._nudge_status([event.id], "noted")
             await self.pause()
             return
+        telemetry.get().record("orchestration", "nudge", start=telemetry.now_ms(), input=text,
+                               attrs={"urgent": urgent, "human_intervention": True,
+                                      "line": event.id})
         self.instructions.append((event.id, text))
         self.queued_nudges.append(event.id)
         self.authorised_amounts |= set(extract_amounts(text))
@@ -1251,6 +1341,8 @@ class LiveSession:
             await self._cancel_task()
         await self.set_state(S.paused)
         await self.system("Agent paused")
+        telemetry.get().record("orchestration", "paused by you", start=telemetry.now_ms(),
+                               attrs={"human_intervention": True})
 
     async def resume(self) -> None:
         if self.state in (S.completed, S.failed):
@@ -1298,6 +1390,9 @@ class LiveSession:
         self._drop_speculation()
         await self._cancel_task()
         await self.set_state(S.interrupted)
+        telemetry.get().record("playback", "barge-in" if barge_in else "stopped by you",
+                               start=telemetry.now_ms(), status="cancelled",
+                               attrs={"barge_in": barge_in})
         await self.system("Agent interrupted" + (" by the other party" if barge_in else ""))
         await self.set_state(S.listening)
         if not barge_in and self.conv.mode == ConversationMode.simulated and not self.paused:
@@ -1311,6 +1406,8 @@ class LiveSession:
         await self._cancel_task()
         await self.set_state(S.paused)
         await self.system("You took over. Messages you type are spoken to the other party.")
+        telemetry.get().record("orchestration", "you took over", start=telemetry.now_ms(),
+                               attrs={"human_intervention": True})
 
     async def release(self) -> None:
         if not self.takeover_active:
@@ -1341,6 +1438,11 @@ class LiveSession:
         plan = self.pending_plans.pop(approval_id, None)
         self._drop_speculation()
         res = approval_manager.resolve(approval, decision, plan)
+        telemetry.get().record(
+            "orchestration", f"approval {decision.decision.value}",
+            start=approval.created_at.timestamp() * 1000, end=telemetry.now_ms(),
+            attrs={"approval_id": approval.id, "kind": approval.kind.value,
+                   "decision": decision.decision.value, "human_intervention": True})
         self._bg_task(self._save_approval(approval))
         label = {"approved": "Approved", "rejected": "Rejected",
                  "alternative": "Replaced with your reply"}[decision.decision.value]
@@ -1409,6 +1511,7 @@ class LiveSession:
                 uid = partial_ids.setdefault(ev.utterance, f"utt-{time.time_ns()}")
                 if self.handed_off or self.superseded:
                     return
+                self._note_stt(ev, uid)
                 if ev.type in ("partial", "final") and ev.text.strip():
                     self._hearing_failed_at = None
                     if self.deaf:
@@ -1437,12 +1540,48 @@ class LiveSession:
                 self.stt = None
                 self.stt_retry_at = time.monotonic() + 1.5
 
+    def _note_stt(self, ev, uid: str) -> None:
+        """Speech and recognition timings for one utterance, from Sarvam's own events."""
+        rec, now = telemetry.get(), telemetry.now_ms()
+        v = self._vad.setdefault(uid, {"partials": 0})
+        if ev.type == "speech_start":
+            v.setdefault("start", now)
+        elif ev.type == "speech_end":
+            v["end"] = now
+            self._vad_end[uid] = now
+        elif ev.type == "partial" and ev.text.strip():
+            v.setdefault("first_partial", now)
+            v["partials"] += 1
+        elif ev.type == "final":
+            self._vad.pop(uid, None)
+            start = v.get("start") or v.get("first_partial") or now
+            end = v.get("end") or now
+            if not self.meet:  # in a meeting, who spoke when comes from the meeting itself
+                rec.record("user_speech", "speech (VAD)" if "start" in v else "speech (partials)",
+                           start=start, end=end, provider="sarvam",
+                           attrs={"source": "vad" if "start" in v else "partials",
+                                  "utterance": uid})
+            text = ev.text.strip()
+            rec.record("stt", "transcribe", start=v.get("end") or v.get("first_partial") or now,
+                       end=now, provider="sarvam", model=self.c.settings.sarvam_stt_model,
+                       status="ok" if text else "error", output=text,
+                       error=None if text else "empty transcript",
+                       attrs={"language": ev.language_code, "partials": v["partials"],
+                              "speech_end_to_final_ms": round(now - v["end"]) if v.get("end")
+                              else None, "utterance": uid, "confidence": "unavailable"})
+        elif ev.type == "error":
+            rec.record("stt", "stream error", start=now, status="error", provider="sarvam",
+                       error=ev.error or "STT error", attrs={"fatal": ev.fatal})
+
     async def _cant_hear(self) -> None:
         """Two failures close together are an outage: say so where the follower can see it."""
         now, before = time.monotonic(), self._hearing_failed_at
         self._hearing_failed_at = now
         if self.meet and not self.deaf and before is not None and now - before < 30:
             self.deaf = True
+            telemetry.get().record("stt", "hearing outage", start=telemetry.now_ms(),
+                                   status="error", provider="sarvam",
+                                   error="speech recognition failed twice within 30 s")
             await self.system("Sakhi can't hear the meeting right now. She keeps trying; you can "
                               "steer her with nudges.")
 
@@ -1458,3 +1597,59 @@ class LiveSession:
         self._drop_speculation()
         await self._cancel_task()
         await self._close_stt()
+
+
+class AudioSpans:
+    """Speech synthesis and playback of one line, and the response latency it closes.
+
+    The synthesis span runs from the request to the last audio chunk; playback from the first
+    chunk sent until the listener's player reports the end, or until it is cut off. When the
+    agent answers the other side, the first audio also closes the turn's response span.
+    """
+
+    def __init__(self, session: LiveSession, event: TranscriptEvent, speaker: Speaker, *,
+                 voice=None, provider: str | None = None, prerendered: bool = False,
+                 text_only: bool = False) -> None:
+        self.s, self.event, self.speaker, self.text_only = session, event, speaker, text_only
+        rec = telemetry.get()
+        attrs = {"speaker": speaker.value, "line": event.id, "chars": len(event.text),
+                 "language": event.language}
+        self.synth = None if text_only else rec.start(
+            "tts", "synthesize", provider=provider,
+            model=session.c.settings.sarvam_tts_model if provider == "sarvam" else None,
+            input=event.text,
+            attrs=attrs | {"voice": getattr(voice, "speaker", None),
+                           "language_code": getattr(voice, "language_code", None),
+                           "prerendered": prerendered})
+        self.track = "user_speech" if speaker == Speaker.counterparty else "playback"
+        self.attrs = attrs | {"text_only": text_only}
+        self.play = None
+
+    def first_audio(self) -> None:
+        rec, now = telemetry.get(), telemetry.now_ms()
+        if self.synth is not None and self.synth.span is not None:
+            self.synth.set(time_to_first_audio_ms=round(now - self.synth.span.start))
+        name = ("simulated other side" if self.speaker == Speaker.counterparty else
+                "you (relayed)" if self.speaker == Speaker.user else "agent speaks")
+        self.play = rec.start(self.track, name, start=now, output=self.event.text,
+                              attrs=self.attrs)
+        frm = self.s._turn_from
+        if self.speaker == Speaker.agent and frm is not None:
+            self.s._turn_from = None
+            rec.record("turn", "response", start=frm[0], end=now,
+                       attrs={"measured_from": frm[1], "line": self.event.id})
+
+    def synth_done(self, *, error: str | None = None, cancelled: bool = False,
+                   audio_s: float | None = None) -> None:
+        if self.synth is not None:
+            self.synth.end("error" if error else "cancelled" if cancelled else "ok",
+                           error=error, audio_seconds=round(audio_s, 2) if audio_s else None)
+
+    def done(self, *, cancelled: bool = False, confirmed: bool | None = None) -> None:
+        if self.play is None:
+            return
+        self.play.end("cancelled" if cancelled else "ok", playback_confirmed=confirmed,
+                      interrupted=cancelled or None)
+        if self.speaker == Speaker.counterparty:
+            # Simulated: the other side finished speaking; her reply's latency starts here.
+            self.s._turn_from = (telemetry.now_ms(), "their line finished playing")

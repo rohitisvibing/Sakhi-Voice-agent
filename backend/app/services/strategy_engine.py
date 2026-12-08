@@ -23,7 +23,7 @@ async def prepare(llm: LLMProvider, spec: MissionSpec, profile: PrincipalProfile
     )
     brief = await llm.complete_json(
         PreparationBrief, [Message("system", prompts.STRATEGY), Message("user", user)],
-        task="prepare", role="conversation", temperature=0.3,
+        task="prepare", role="conversation", temperature=0.3, max_tokens=3000,
     )
     if spec.communication.announce_ai and not _AI_DISCLOSURE.search(brief.opening_statement):
         brief.opening_statement = (

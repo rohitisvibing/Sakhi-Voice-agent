@@ -1,6 +1,7 @@
 """OpenRouter LLM provider over its OpenAI-compatible chat completions API (server-side only)."""
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -11,6 +12,7 @@ from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.core.errors import ErrorKind, ProviderError, from_http_status, missing_key
+from app.telemetry import recorder as telemetry
 
 from .base import LLMProvider, Message, Role, T
 
@@ -71,9 +73,13 @@ class OpenRouterProvider(LLMProvider):
             body["response_format"] = response_format
         if role in NO_REASONING_ROLES and self._reasoning_param_ok:
             body["reasoning"] = {"enabled": False}
+        body["usage"] = {"include": True}  # tokens and cost come back with the reply
+        info = telemetry.get().call_info()
         client = self._http()
         max_retries = self.max_retries if retries is None else retries
         for attempt in range(max_retries + 1):
+            if info is not None:
+                info["attempts"] = info.get("attempts", 0) + 1
             try:
                 # httpx's timeout restarts on every byte, and OpenRouter sends keep-alives while a
                 # model hangs, so a real deadline needs its own clock.
@@ -104,6 +110,8 @@ class OpenRouterProvider(LLMProvider):
                 raise from_http_status("OpenRouter", r.status_code, r.text,
                                        float(ra) if ra else None)
             data = r.json()
+            if info is not None:
+                _note(info, data)
             if "error" in data and not data.get("choices"):
                 err = data["error"]
                 raise from_http_status("OpenRouter", int(err.get("code") or 502),
@@ -120,8 +128,10 @@ class OpenRouterProvider(LLMProvider):
         """One streamed completion. Sets `began` at the first word (keep-alives don't count)."""
         out: list[str] = []
         finished = False
+        info = telemetry.get().call_info()
+        sent = telemetry.now_ms()
         async with self._http().stream("POST", "/chat/completions",
-                                       json={**body, "stream": True},
+                                       json={**body, "stream": True, "usage": {"include": True}},
                                        timeout=self.settings.llm_timeout_draft_s) as r:
             if r.status_code >= 400:
                 await r.aread()
@@ -140,9 +150,13 @@ class OpenRouterProvider(LLMProvider):
                     code = err.get("code")
                     raise from_http_status("OpenRouter", code if isinstance(code, int) else 502,
                                            str(err.get("message", "")))
+                if info is not None and chunk.get("usage"):
+                    _note(info, chunk)
                 for ch in chunk.get("choices") or []:
                     if text := (ch.get("delta") or {}).get("content"):
                         out.append(text)
+                        if info is not None and not began.is_set():
+                            info.setdefault("ttft_ms", round(telemetry.now_ms() - sent))
                         began.set()
                     finished = finished or bool(ch.get("finish_reason"))
         if not finished or not out:
@@ -174,6 +188,8 @@ class OpenRouterProvider(LLMProvider):
                 if first.done() and (not first.exception() or not _transient(first.exception())):
                     return first.result()
                 log.warning("draft stalled or failed; racing a second one")
+                if (info := telemetry.get().call_info()) is not None:
+                    info["hedged"] = True
                 backup = {**body, "provider": {"ignore": [s.llm_hedge_ignore]}} \
                     if s.llm_hedge_ignore else body
                 tasks.append(asyncio.create_task(self._stream(backup, asyncio.Event())))
@@ -183,6 +199,8 @@ class OpenRouterProvider(LLMProvider):
                                                        return_when=asyncio.FIRST_COMPLETED)
                     for t in done:
                         if not t.exception():
+                            if (info := telemetry.get().call_info()) is not None:
+                                info["winner"] = "first" if t is first else "backup"
                             return t.result()
                 raise first.exception()
         except (httpx.HTTPError, TimeoutError, ValueError) as e:
@@ -200,11 +218,21 @@ class OpenRouterProvider(LLMProvider):
             if not _transient(e):
                 raise
             log.warning("both drafts failed (%s); one last try", e)
+            if (info := telemetry.get().call_info()) is not None:
+                info["last_try"] = True
         return await self._chat(messages, deadline=self.settings.llm_timeout_draft_s, retries=0,
                                 **kw)
 
     async def complete_json(self, schema: type[T], messages: list[Message], *, task: str,
                             role: Role = "conversation", temperature=None, max_tokens=None) -> T:
+        async with _llm_span(self.settings.model_for(role), task, role, messages) as (span, info):
+            out = await self._complete_json(schema, messages, task=task, role=role,
+                                            temperature=temperature, max_tokens=max_tokens)
+            _finish(span, info, out.model_dump_json())
+            return out
+
+    async def _complete_json(self, schema: type[T], messages: list[Message], *, task: str,
+                             role: Role, temperature, max_tokens) -> T:
         json_schema = schema.model_json_schema()
         # Anthropic models cache the stable prefix (system prompt, mission, profile) so live
         # turns only pay for the new part of the prompt.
@@ -250,6 +278,53 @@ class OpenRouterProvider(LLMProvider):
 
     async def complete_text(self, messages: list[Message], *, task: str,
                             role: Role = "conversation", temperature=None, max_tokens=None) -> str:
-        return (await self._chat([m.as_dict() for m in messages], role=role,
-                                 temperature=temperature, max_tokens=max_tokens,
-                                 response_format=None)).strip()
+        async with _llm_span(self.settings.model_for(role), task, role, messages) as (span, info):
+            out = (await self._chat([m.as_dict() for m in messages], role=role,
+                                    temperature=temperature, max_tokens=max_tokens,
+                                    response_format=None)).strip()
+            _finish(span, info, out)
+            return out
+
+
+def _note(info: dict, data: dict) -> None:
+    """Usage and routing from an OpenRouter reply (or the last streamed chunk)."""
+    u = data.get("usage") or {}
+    if u:
+        info["usage"] = {k: u.get(k) for k in ("prompt_tokens", "completion_tokens", "cost")
+                         if u.get(k) is not None}
+        cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens")
+        if cached is not None:
+            info["usage"]["cached_tokens"] = cached
+        # With your own provider key (BYOK) OpenRouter's own charge is 0; the model's real cost
+        # is the upstream one.
+        upstream = (u.get("cost_details") or {}).get("upstream_inference_cost")
+        if u.get("is_byok") and upstream is not None:
+            info["usage"]["cost"] = upstream
+            info["usage"]["byok"] = True
+    if data.get("provider"):
+        info["routed_to"] = data["provider"]
+
+
+@contextlib.asynccontextmanager
+async def _llm_span(model: str, task: str, role: str, messages: list[Message]):
+    rec = telemetry.get()
+    info = rec.begin_call()
+    system = next((m.content for m in messages if m.role == "system"), None)
+    prompt = "\n\n".join(f"[{m.role}] {m.content}" for m in messages)
+    async with rec.span("llm", task, provider="openrouter", model=model, input=prompt,
+                        attrs={"task": task, "role": role,
+                               "prompt_version": telemetry.prompt_version(system),
+                               "context_chars": len(prompt)}) as span:
+        try:
+            yield span, info
+        finally:
+            span.set(**{k: v for k, v in info.items() if k != "usage"})
+            if info.get("usage"):
+                span.set(usage=info["usage"])
+                if span.span is not None and info["usage"].get("cost") is not None:
+                    span.span.cost_usd = float(info["usage"]["cost"])
+
+
+def _finish(span: telemetry.Handle, info: dict, output: str) -> None:
+    if span.span is not None:
+        span.span.output = output

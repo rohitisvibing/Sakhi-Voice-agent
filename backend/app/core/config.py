@@ -86,6 +86,16 @@ class Settings(BaseSettings):
     text_pacing: bool = True  # text-only mode waits ~reading time between turns
     # Practice mode: compute the next line while the current one is still being spoken.
     speculate: bool = True
+    # Sakhi Intelligence: conversation traces, findings and evaluations (see INTELLIGENCE.md).
+    telemetry_enabled: bool = True
+    telemetry_sample_rate: float = 1.0      # share of conversations traced
+    telemetry_capture_io: bool = True       # store redacted prompts and replies, or sizes only
+    telemetry_retention_days: int = 30
+    telemetry_llm_eval: bool = True         # one evaluator call per finished conversation
+    admin_emails: str = ""                  # who may open real traces; comma-separated
+    langfuse_public_key: str = ""           # optional copy of LLM spans to Langfuse
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://cloud.langfuse.com"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     default_principal_id: str = "00000000-0000-0000-0000-000000000001"
 
@@ -105,6 +115,10 @@ class Settings(BaseSettings):
     @property
     def speech_configured(self) -> bool:
         return bool(self.sarvam_api_key)
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
 
     @property
     def free_emails(self) -> set[str]:

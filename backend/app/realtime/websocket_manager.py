@@ -77,6 +77,7 @@ async def conversation_socket(ws: WebSocket, conversation_id: str) -> None:
             await ws.send_json(msg)
 
     session.attach(sink)
+    session.bind_telemetry()
     try:
         await sink(session.snapshot())  # a client that already left raises here
         while True:

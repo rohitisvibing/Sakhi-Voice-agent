@@ -16,6 +16,7 @@ import httpx
 
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorKind
+from app.telemetry import recorder as telemetry
 
 log = logging.getLogger(__name__)
 BOT_NAME = "Sakhi (AI)"  # not "assistant": that word triggers other bots' bot detection
@@ -55,6 +56,15 @@ class Recall:
         }
 
     async def join(self, conversation_id: str, url: str, page_url: str, events_url: str) -> str:
+        telemetry.get().bind(conversation_id)
+        async with telemetry.get().span("orchestration", "meeting bot: join",
+                                        provider="recall") as sp:
+            bot = await self._join(conversation_id, url, page_url, events_url)
+            sp.set(bot_id=bot)
+            return bot
+
+    async def _join(self, conversation_id: str, url: str, page_url: str,
+                    events_url: str) -> str:
         # Never retried after a timeout: the bot may already be on its way.
         try:
             r = await self._request("POST", json=self.body(conversation_id, url, page_url,
@@ -73,6 +83,14 @@ class Recall:
         raise _err("The meeting service couldn't join that meeting. Check the link.")
 
     async def leave(self, bot_id: str) -> bool:
+        async with telemetry.get().span("orchestration", "meeting bot: leave",
+                                        provider="recall") as sp:
+            ok = await self._leave(bot_id)
+            if not ok:
+                sp.end("error", error="leave not confirmed after 3 tries")
+            return ok
+
+    async def _leave(self, bot_id: str) -> bool:
         for attempt in range(3):
             try:
                 r = await self._request("POST", f"{bot_id}/leave_call/")

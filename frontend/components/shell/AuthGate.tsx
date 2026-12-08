@@ -31,7 +31,9 @@ function meFrom(s: Session): Me {
   return { id: s.user.id, name: m.full_name ?? m.name ?? null, email: s.user.email ?? null, avatar: m.avatar_url ?? m.picture ?? null };
 }
 
-const PUBLIC_PATHS = ["/legal", "/meet-bot"];
+// These paths, and everything under them, open without signing in.
+const PUBLIC_PATHS = ["/legal", "/meet-bot", "/intelligence/demo"];
+const isPublic = (path: string) => PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 
 function PathWatcher({ onChange }: { onChange: (path: string) => void }) {
   const pathname = usePathname();
@@ -64,7 +66,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }, [qc]);
 
   const signedOut =
-    supabase !== null && session === null && required.data === true && path !== null && !PUBLIC_PATHS.includes(path);
+    supabase !== null && session === null && required.data === true && path !== null && !isPublic(path);
   return (
     <MeContext.Provider value={session ? meFrom(session) : null}>
       <Suspense fallback={null}>

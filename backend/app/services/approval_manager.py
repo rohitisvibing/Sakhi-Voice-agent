@@ -6,6 +6,7 @@ from app.models.common import utcnow
 from app.models.conversation import Approval, ApprovalDecision, ApprovalStatus
 from app.models.engine import ApprovalNeed, TurnPlan
 from app.models.mission import ApprovalKind
+from app.providers.languages import guess_code, to_code
 
 HOLDING_LINES = {
     "Kannada": "ಒಂದು ನಿಮಿಷ, ನಾನು ಇದನ್ನು ಖಚಿತಪಡಿಸಿಕೊಳ್ಳುತ್ತೇನೆ.",
@@ -22,10 +23,23 @@ HOLDING_LINES = {
 }
 
 
-def holding_line(plan: TurnPlan) -> str:
-    if plan.holding_line:
+def in_language(text: str, language: str) -> bool:
+    """Whether `text` is written in `language`'s script (English: no Indic script at all)."""
+    code = guess_code(text)
+    want = to_code(language, "")
+    if language == "English":
+        return code is None
+    return code is not None and (code == want or {code, want} <= {"hi-IN", "mr-IN"})
+
+
+def holding_line(plan: TurnPlan, language: str | None = None) -> str:
+    """What she says while you decide: in the conversation's language, whatever the model
+    wrote."""
+    lang = language or plan.response_language
+    if plan.holding_line and in_language(plan.holding_line, lang):
         return plan.holding_line
-    return HOLDING_LINES.get(plan.response_language, HOLDING_LINES["English"])
+    return HOLDING_LINES.get(lang, HOLDING_LINES.get(plan.response_language,
+                                                     HOLDING_LINES["English"]))
 
 
 def create(conversation_id: str, need: ApprovalNeed, disclosure_key: str | None) -> Approval:

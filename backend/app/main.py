@@ -11,6 +11,7 @@ from app.api import (
     approvals,
     billing,
     conversations,
+    intel,
     meet,
     missions,
     profiles,
@@ -70,5 +71,6 @@ app.include_router(approvals.router)
 app.include_router(billing.router)
 app.include_router(transcribe.router)
 app.include_router(meet.router)
+app.include_router(intel.router)
 app.include_router(websocket_manager.router)
 app.include_router(meet_stream.router)

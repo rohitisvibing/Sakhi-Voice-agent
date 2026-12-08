@@ -15,6 +15,7 @@ from app.models.mission import ApprovalKind, MissionSpec, PreparationBrief
 from app.models.principal import Disclosure, PrincipalProfile
 from app.models.transcript import EventKind, Speaker, TranscriptEvent
 from app.providers.llm.base import LLMProvider, Message
+from app.telemetry import recorder as telemetry
 
 from . import prompts
 from .approval_manager import HOLDING_LINES
@@ -150,6 +151,12 @@ async def plan_turn(llm: LLMProvider, inputs: TurnInputs) -> TurnDecision:
             authorised_amounts=inputs.authorised_amounts,
             is_opening=inputs.is_opening,
             final_commitment_preapproved=inputs.commitment_approved)
+        if guard.action != Action.allow:
+            telemetry.get().record(
+                "orchestration", f"policy guard: {guard.action.value}", start=telemetry.now_ms(),
+                status="ok", output=plan.response_text,
+                attrs={"action": guard.action.value,
+                       "violations": [f"{v.code}: {v.detail}" for v in guard.violations]})
         if guard.action != Action.regenerate:
             break
         log.info("guard asked for regeneration: %s", guard.feedback())
@@ -162,6 +169,9 @@ async def plan_turn(llm: LLMProvider, inputs: TurnInputs) -> TurnDecision:
         guard = GuardResult(Action.allow, plan=plan)
     if guard.action == Action.regenerate:
         # Second draft still unsafe: never speak it. Fall back to a safe deferral.
+        telemetry.get().record("orchestration", "safe fallback line", start=telemetry.now_ms(),
+                               status="error", error="second draft still failed the guard: "
+                               + guard.feedback())
         plan.response_text = ("I'll need to check that with the person I'm representing "
                               "before I can answer.")
         plan.response_language, plan.response_text_en = "English", None

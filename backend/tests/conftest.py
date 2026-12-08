@@ -10,6 +10,7 @@ from app.providers.stt.sarvam import SarvamSTT
 from app.providers.tts.sarvam import SarvamTTS
 from app.realtime.session import LiveSession
 from app.repositories.memory import MemoryRepository
+from app.telemetry import recorder
 
 RENT_REQUEST = (
     "Negotiate my apartment rent from ₹35,000 to ₹30,000. The landlord is asking for ₹35,000. "
@@ -28,7 +29,17 @@ def container(settings):
     c = Container(settings=settings, llm=DemoLLM(), stt=SarvamSTT(settings),
                   tts=SarvamTTS(settings), repo=MemoryRepository())
     set_container(c)
+    # Spans go to this test's in-memory repository, never to a real database.
+    recorder.install(recorder.Recorder(sink=c.repo.add_spans))
     return c
+
+
+@pytest.fixture(autouse=True)
+def _no_real_telemetry():
+    """Whatever a test builds, the recorder never points at a real database."""
+    recorder.install(recorder.Recorder(enabled=False))
+    yield
+    recorder.install(recorder.Recorder(enabled=False))
 
 
 @pytest.fixture

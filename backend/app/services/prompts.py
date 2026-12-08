@@ -59,6 +59,8 @@ small steps; never reveal hard limits.
 - approval_triggers: concrete situations where the agent must pause for the principal.
 - disclosure_plan: which profile facts may come up and the policy for each.
 - walk_away_conditions: when the agent should end politely without a deal.
+Only opening_statement is spoken, so only it uses the conversation's language. Write every other
+field in English, briefly: they are notes for the agent and the principal.
 Never invent facts about the principal."""
 
 AGENT_TURN = """You hold a live spoken conversation on behalf of your principal, as their \

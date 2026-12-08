@@ -35,6 +35,10 @@ class MemoryRepository(Repository):
         self.subscriptions: dict[str, Subscription] = {}
         self.call_commands: dict[str, list[dict]] = {}
         self.meet_events: list[dict] = []
+        self.spans: dict[str, list[dict]] = {}
+        self.analyses: dict[str, dict] = {}
+        self.reviews: list[dict] = []
+        self.references: list[dict] = []
 
     async def get_profile(self, principal_id):
         p = self.profiles.get(principal_id)
@@ -189,3 +193,44 @@ class MemoryRepository(Repository):
         return sum(c.talk_seconds for c in self.conversations.values()
                    if c.mission_id in mine and (mission_id is None or c.mission_id == mission_id)
                    and (since is None or c.created_at >= since))
+
+    # sakhi intelligence ----------------------------------------------------------------
+    async def add_spans(self, rows):
+        for r in rows:
+            self.spans.setdefault(r["trace_id"], []).append(dict(r))
+
+    async def list_spans(self, trace_id):
+        return sorted((dict(r) for r in self.spans.get(trace_id, [])), key=lambda r: r["start"])
+
+    async def prune_spans(self, before):
+        cut = before.timestamp() * 1000
+        for k in list(self.spans):
+            self.spans[k] = [r for r in self.spans[k] if r["start"] >= cut]
+
+    async def save_analysis(self, trace_id, analysis):
+        self.analyses[trace_id] = dict(analysis)
+
+    async def get_analysis(self, trace_id):
+        a = self.analyses.get(trace_id)
+        return dict(a) if a else None
+
+    async def list_analyses(self, limit=500):
+        rows = sorted(self.analyses.values(), key=lambda a: a["summary"].get("started_at") or "",
+                      reverse=True)
+        return [dict(a) for a in rows[:limit]]
+
+    async def add_review(self, row):
+        self.reviews.append(dict(row))
+
+    async def list_reviews(self, trace_id):
+        return [dict(r) for r in self.reviews if r["trace_id"] == trace_id]
+
+    async def add_reference(self, row):
+        self.references.append(dict(row))
+
+    async def list_references(self, trace_id):
+        return [dict(r) for r in self.references if r["trace_id"] == trace_id]
+
+    async def list_recent_conversations(self, limit=200):
+        return sorted(self.conversations.values(), key=lambda c: c.created_at,
+                      reverse=True)[:limit]

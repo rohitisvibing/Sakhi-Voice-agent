@@ -303,3 +303,62 @@ class SupabaseRepository(Repository):
             q = q.eq("mission_id", mission_id)
         res = await q.execute()
         return sum(int(r.get("talk_seconds") or 0) for r in res.data)
+
+    # sakhi intelligence ----------------------------------------------------------------
+    async def add_spans(self, rows):
+        if rows:
+            await (await self._t("telemetry_spans")).upsert([
+                {"span_id": r["span_id"], "trace_id": r["trace_id"], "track": r["track"],
+                 "start_ms": r["start"], "data": r} for r in rows]).execute()
+
+    async def list_spans(self, trace_id):
+        out: list[dict] = []
+        while True:  # PostgREST pages at 1000 rows
+            res = await (await self._t("telemetry_spans")).select("data") \
+                .eq("trace_id", trace_id).order("start_ms").range(len(out), len(out) + 999) \
+                .execute()
+            out += [r["data"] for r in res.data]
+            if len(res.data) < 1000:
+                return out
+
+    async def prune_spans(self, before):
+        await (await self._t("telemetry_spans")).delete() \
+            .lt("start_ms", before.timestamp() * 1000).execute()
+
+    async def save_analysis(self, trace_id, analysis):
+        await (await self._t("telemetry_analyses")).upsert({
+            "trace_id": trace_id, "summary": analysis["summary"],
+            "findings": analysis["findings"], "evaluations": analysis["evaluations"],
+            "evaluator_version": analysis["evaluator_version"],
+            "analysed_at": analysis["analysed_at"]}).execute()
+
+    async def get_analysis(self, trace_id):
+        res = await (await self._t("telemetry_analyses")).select("*") \
+            .eq("trace_id", trace_id).limit(1).execute()
+        return res.data[0] if res.data else None
+
+    async def list_analyses(self, limit=500):
+        res = await (await self._t("telemetry_analyses")).select("trace_id, summary, findings") \
+            .order("analysed_at", desc=True).limit(limit).execute()
+        return res.data
+
+    async def add_review(self, row):
+        await (await self._t("telemetry_reviews")).insert(row).execute()
+
+    async def list_reviews(self, trace_id):
+        res = await (await self._t("telemetry_reviews")).select("*") \
+            .eq("trace_id", trace_id).order("created_at").execute()
+        return res.data
+
+    async def add_reference(self, row):
+        await (await self._t("telemetry_references")).insert(row).execute()
+
+    async def list_references(self, trace_id):
+        res = await (await self._t("telemetry_references")).select("*") \
+            .eq("trace_id", trace_id).order("created_at").execute()
+        return res.data
+
+    async def list_recent_conversations(self, limit=200):
+        res = await (await self._t("conversations")).select("*") \
+            .order("created_at", desc=True).limit(limit).execute()
+        return [Conversation.model_validate(r) for r in res.data]

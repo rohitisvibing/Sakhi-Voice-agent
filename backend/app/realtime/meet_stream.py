@@ -22,6 +22,7 @@ from app.core.deps import Container, get_container
 from app.models.common import utcnow
 from app.models.conversation import ConversationMode, ConversationState
 from app.models.principal import PrincipalProfile
+from app.telemetry import recorder as telemetry
 
 from .meet_channel import MeetChannel
 from .session import LiveSession
@@ -61,6 +62,9 @@ async def meet_socket(ws: WebSocket) -> None:
             await ws.send_json({"type": "bye"})
             await ws.close(code=4404)
         return
+    session.bind_telemetry()
+    telemetry.get().record("orchestration", "server took the meeting", start=telemetry.now_ms(),
+                           attrs={"epoch": session.conv.meet_epoch})
     await _run(c, session, ws)
 
 
@@ -113,6 +117,10 @@ async def _run(c: Container, session: LiveSession, ws: WebSocket) -> None:
             if age > c.settings.meet_rollover_max_s or (
                     age > c.settings.meet_rollover_s and session.quiet()):
                 await session.handoff()
+                telemetry.get().record("orchestration", "handover to a fresh server",
+                                       start=telemetry.now_ms(),
+                                       attrs={"after_s": round(age), "forced": age > c.settings
+                                              .meet_rollover_max_s})
                 await channel.send({"type": "rollover"})
                 rolled = True
                 break

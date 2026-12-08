@@ -16,9 +16,11 @@ class ErrorKind(StrEnum):
     invalid_state = "invalid_state"
     unauthorized = "unauthorized"
     payment_required = "payment_required"
+    forbidden = "forbidden"
 
 
 HTTP_STATUS = {
+    ErrorKind.forbidden: 403,
     ErrorKind.missing_key: 503,
     ErrorKind.rate_limited: 429,
     ErrorKind.quota_exhausted: 402,

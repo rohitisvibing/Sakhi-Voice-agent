@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "Terms, privacy and refunds · Sakhi" };
+export const metadata: Metadata = { title: "Sakhi terms, privacy and refunds" };
 
 // Review before going live: replace the bracketed details with your own.
 const CONTACT_EMAIL = "[support email]";
@@ -21,7 +21,7 @@ export default function Legal() {
   return (
     <main className="mx-auto w-full max-w-2xl px-4 pb-24 pt-12 sm:px-6">
       <Link href="/" className="text-meta text-ink-3 hover:text-ink-2">
-        ← Sakhi
+        Back to Sakhi
       </Link>
       <h1 className="mt-6 font-serif text-[2.75rem] leading-none text-ink">Terms, privacy and refunds</h1>
       <nav className="mt-6 flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-3" aria-label="Sections">

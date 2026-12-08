@@ -383,7 +383,7 @@ export function MissionReview({ id }: { id: string }) {
       <ErrorNote error={approve.error} className="mt-6" />
       <div className="sticky bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-10 mt-10 flex justify-end">
         {!locked && (
-          <Button size="lg" onClick={() => approve.mutate()} disabled={approve.isPending} className="h-12 rounded-full px-7 shadow-[0_10px_40px_-10px_rgb(157_176_255/0.6)]">
+          <Button size="lg" onClick={() => approve.mutate()} disabled={approve.isPending} className="h-12 rounded-full px-7">
             {approve.isPending ? "Approving…" : "Approve"}
           </Button>
         )}

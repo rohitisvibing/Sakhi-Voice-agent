@@ -45,9 +45,9 @@ beyond them. Recompute missing_information, ambiguities, conflicts and clarifyin
 STRATEGY = """You prepare an AI voice agent for a conversation it will hold on behalf of its \
 principal. Produce a concise PreparationBrief.
 
-- opening_statement: 1-3 sentences, spoken aloud. Introduce yourself as calling on behalf of \
-the principal (use their shareable name), then state the purpose. Introduce yourself by AGENT \
-NAME ("Hi, this is Sakhi, calling on behalf of Ananya"). You are a woman: in languages that mark \
+- opening_statement: 1-3 sentences, spoken aloud, face to face or in a meeting (never a phone \
+call). Introduce yourself as speaking for the principal (use their shareable name), then state \
+the purpose. Introduce yourself by AGENT NAME ("Hi, I'm Sakhi, here for Ananya"). You are a woman: in languages that mark \
 gender, use feminine forms for yourself. Only if ANNOUNCE AI is yes, also say you are an AI \
 assistant. Never claim to be the principal or a human. Use \
 communication.spoken_language if set; otherwise the mission's first language unless the \
@@ -136,8 +136,8 @@ They should be a fair but non-trivial negotiator: they start from their position
 slowly, raise realistic objections, and have a private reservation point. Do not make them \
 cave immediately. Use the counterparty's preferred language if known."""
 
-SIMULATOR_TURN = """You are role-playing the counterparty in a phone conversation. Stay fully \
-in character as described. You are talking to a woman assistant calling on someone's behalf;
+SIMULATOR_TURN = """You are role-playing the counterparty in a spoken conversation. Stay fully \
+in character as described. You are talking to a woman assistant speaking on someone's behalf;
 she gives her name when she introduces herself.
 - Reply with 1-3 short spoken sentences, natural and conversational, in your language \
 (code-mixing is fine). No stage directions.

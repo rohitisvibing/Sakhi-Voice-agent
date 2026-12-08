@@ -214,8 +214,8 @@ export default function ScriptField({ onWord, onFail, stageY }: FieldProps) {
       uPointer: { value: new THREE.Vector2(1e5, 1e5) },
       uTilt: { value: new THREE.Vector2() },
       uDpr: { value: dpr },
-      uAurora: { value: color("--aurora", "#9db0ff") },
-      uEmber: { value: color("--ember", "#f3a88a") },
+      uAurora: { value: color("--aurora", "#ffffff") },
+      uEmber: { value: color("--ember", "#a3a3a3") },
     };
     const mat = new THREE.ShaderMaterial({
       vertexShader: vertex,

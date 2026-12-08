@@ -90,7 +90,7 @@ function AdminOnly({ children }: { children: React.ReactNode }) {
   if (me.data?.admin) return <>{children}</>;
   return (
     <Empty title="Admins only" body="Conversation traces contain what people said. Only accounts on the admin list can open them.">
-      <Link href="/intelligence/demo" className="text-aurora hover:underline">
+      <Link href="/intelligence/demo" className="text-ink underline decoration-ink-3 underline-offset-4 hover:decoration-ink">
         Open the synthetic demo instead
       </Link>
     </Empty>

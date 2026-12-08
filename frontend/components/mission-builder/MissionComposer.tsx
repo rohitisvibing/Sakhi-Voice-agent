@@ -118,7 +118,7 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
           if (ready) submit();
         }}
       >
-        <div className="rounded-3xl bg-surface/80 ring-1 ring-line backdrop-blur-sm transition-shadow focus-within:ring-aurora/50 focus-within:shadow-[0_0_60px_-20px_rgb(157_176_255/0.5)]">
+        <div className="rounded-3xl bg-surface/80 ring-1 ring-line backdrop-blur-sm transition-shadow focus-within:ring-aurora/50 focus-within:">
           <label htmlFor="mission" className="sr-only">
             Describe the conversation
           </label>

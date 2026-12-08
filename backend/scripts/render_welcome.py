@@ -23,7 +23,7 @@ from app.providers.tts.sarvam import SarvamTTS
 LINES = [
     "Hi, I'm Sakhi.",
     ("Tell me what you need, a lower rent, a fair fare, a booking, "
-     "and I'll make the call for you."),
+     "and I'll do the talking for you."),
     "Your first mission is on me.",
 ]
 OUT = Path(__file__).resolve().parents[2] / "frontend" / "public" / "welcome"

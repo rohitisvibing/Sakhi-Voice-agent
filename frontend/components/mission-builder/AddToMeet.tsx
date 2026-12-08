@@ -75,7 +75,7 @@ export function AddToMeet({ missionId, objective }: { missionId: string; objecti
             join.reset();
             setConfirming(true);
           }}
-          className="h-14 rounded-full px-10 text-lead shadow-[0_10px_50px_-10px_rgb(157_176_255/0.7)]"
+          className="h-14 rounded-full px-10 text-lead"
         >
           <Video className="size-5" aria-hidden /> Add Sakhi
         </Button>

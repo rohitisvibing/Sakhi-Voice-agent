@@ -33,14 +33,14 @@ const RESULT: Record<Evaluation["result"], { label: string; color: string }> = {
   pass: { label: "Pass", color: "#7ed7ae" },
   partial: { label: "Partial", color: "#f2c25a" },
   fail: { label: "Fail", color: "#f07c86" },
-  "n/a": { label: "n/a", color: "#8e91ab" },
+  "n/a": { label: "n/a", color: "#8f8f8f" },
 };
 
 export function Debugger({ id }: { id: string }) {
   const q = useConversationView(id);
   const { base } = useIntel();
   if (q.isPending) return <Empty title="Loading the conversation…" body="Analysing it if this is the first time it's opened. That can take a few seconds." />;
-  if (q.isError) return <Empty title="Couldn't open this conversation" body={(q.error as Error).message}><Link href={`${base}/conversations`} className="text-aurora hover:underline">Back to conversations</Link></Empty>;
+  if (q.isError) return <Empty title="Couldn't open this conversation" body={(q.error as Error).message}><Link href={`${base}/conversations`} className="text-ink underline decoration-ink-3 underline-offset-4 hover:decoration-ink">Back to conversations</Link></Empty>;
   return <Workspace id={id} view={q.data} />;
 }
 
@@ -208,7 +208,7 @@ function TrackFilter({ hidden, setHidden, availability }: { hidden: Set<Track>; 
             >
               <span className="size-2 rounded-sm" style={{ background: t.color }} aria-hidden />
               {t.label}
-              {availability[t.id] && availability[t.id] !== "measured" && <span className="text-ink-3">· {availability[t.id].split(" (")[0]}</span>}
+              {availability[t.id] && availability[t.id] !== "measured" && <span className="text-ink-3">({availability[t.id].split(" (")[0]})</span>}
             </TooltipTrigger>
             <TooltipContent className="max-w-xs text-meta">{t.hint}</TooltipContent>
           </Tooltip>
@@ -248,7 +248,7 @@ function TranscriptPane({ view, selectedLine, onLine, t0 }: { view: Conversation
   useEffect(() => sel.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), [selectedLine]);
   return (
     <aside aria-label="Transcript" className="hidden w-80 shrink-0 overflow-y-auto border-r border-line xl:block">
-      <p className="sticky top-0 z-10 border-b border-line bg-bg px-4 py-2 text-meta text-ink-3">Transcript · click a line to find it</p>
+      <p className="sticky top-0 z-10 border-b border-line bg-bg px-4 py-2 text-meta text-ink-3">Transcript. Click a line to find it on the timeline.</p>
       <ol className="px-2 py-2">
         {lines.map((l) => {
           const f = flagged.get(l.id);
@@ -260,12 +260,12 @@ function TranscriptPane({ view, selectedLine, onLine, t0 }: { view: Conversation
             <li key={l.id} ref={on ? sel : undefined}>
               <button type="button" onClick={() => onLine(l)} className={cn("w-full rounded-md px-2 py-1.5 text-left transition-colors hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aurora", on && "bg-elevated")}>
                 <span className="flex items-center gap-1.5 text-[11px] text-ink-3">
-                  <span className="size-1.5 rounded-full" style={{ background: l.speaker === "agent" ? trackOf("playback")!.color : l.speaker === "counterparty" ? trackOf("user_speech")!.color : "#8e91ab" }} aria-hidden />
+                  <span className="size-1.5 rounded-full" style={{ background: l.speaker === "agent" ? trackOf("playback")!.color : l.speaker === "counterparty" ? trackOf("user_speech")!.color : "#8f8f8f" }} aria-hidden />
                   {who}
-                  {l.kind === "instruction" && " · nudge"}
-                  {l.kind === "approval" && " · decision"}
+                  {l.kind === "instruction" && <span>nudge</span>}
+                  {l.kind === "approval" && <span>decision</span>}
                   <span className="tabular">{Math.max(0, (l.ts - t0) / 1000).toFixed(1)} s</span>
-                  {l.interrupted && <span>· cut off</span>}
+                  {l.interrupted && <span>cut off</span>}
                   {f && (
                     <span className="ml-auto rounded px-1 text-[10px]" style={{ color: SEV_COLOR[f.severity], background: `${SEV_COLOR[f.severity]}1f` }}>
                       {human(f.category)}
@@ -276,7 +276,7 @@ function TranscriptPane({ view, selectedLine, onLine, t0 }: { view: Conversation
                 {l.en && <span className="mt-0.5 block text-[11px] text-ink-3">{l.en}</span>}
                 {ref && (
                   <span className="mt-1 block rounded bg-success/10 px-1.5 py-1 text-[11px] text-success">
-                    Verified: {ref.text} · WER {Math.round(ref.wer * 100)}%, CER {Math.round(ref.cer * 100)}%
+                    Verified: {ref.text} (WER {Math.round(ref.wer * 100)}%, CER {Math.round(ref.cer * 100)}%)
                   </span>
                 )}
               </button>
@@ -296,10 +296,10 @@ function FindingBadge({ f }: { f: Finding }) {
       </span>
       <span className="rounded px-1.5 py-0.5 text-ink-2 ring-1 ring-line">
         {KIND[f.kind]}
-        {f.kind !== "confirmed" && ` · ${Math.round(f.confidence * 100)}% confidence`}
+        {f.kind !== "confirmed" && `, ${Math.round(f.confidence * 100)}% confidence`}
       </span>
       <span className="text-ink-3">
-        {f.stage === "eval" ? "Business outcome" : (trackOf(f.stage)?.label ?? human(f.stage))} · {f.rule === "llm-evaluator" ? "LLM evaluator" : "rule"}
+        {f.stage === "eval" ? "Business outcome" : (trackOf(f.stage)?.label ?? human(f.stage))}, found by {f.rule === "llm-evaluator" ? "the LLM evaluator" : "a rule"}
       </span>
     </span>
   );
@@ -344,9 +344,6 @@ function RootCauses({ view, findingId, onFinding, sevFilter, setSevFilter }: { v
                     <div className="space-y-2 border-t border-line px-4 py-3 text-meta">
                       {symptoms.map((s) => (
                         <button key={s.id} type="button" onClick={() => onFinding(s.id)} className="flex w-full items-start gap-2 text-left text-ink-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aurora">
-                          <span className="mt-0.5 text-ink-3" aria-hidden>
-                            ↳
-                          </span>
                           <span>
                             <span className="text-ink-3">Then: </span>
                             {s.title}
@@ -534,7 +531,7 @@ function FindingDetail({ id, view, f, onFinding, onSpan }: { id: string; view: C
         </p>
       )}
       {root && (
-        <button type="button" onClick={() => onFinding(root.id)} className="mt-3 block text-left text-meta text-aurora hover:underline">
+        <button type="button" onClick={() => onFinding(root.id)} className="mt-3 block text-left text-meta text-ink underline decoration-ink-3 underline-offset-4 hover:decoration-ink">
           Believed to follow from: {root.title}
         </button>
       )}
@@ -551,7 +548,7 @@ function FindingDetail({ id, view, f, onFinding, onSpan }: { id: string; view: C
         <Block title="Downstream">
           {downstream.map((d) => (
             <button key={d.id} type="button" onClick={() => onFinding(d.id)} className="block text-left text-ink-2 hover:text-ink">
-              ↳ {d.title}
+              {d.title}
             </button>
           ))}
         </Block>
@@ -571,7 +568,7 @@ function FindingDetail({ id, view, f, onFinding, onSpan }: { id: string; view: C
         </Block>
       )}
       <p className="mt-4 text-[10px] text-ink-3">
-        {f.rule} · {f.evaluator_version}
+        {f.rule}, {f.evaluator_version}
       </p>
       {!demo && (
         <div className="mt-3">
@@ -670,7 +667,7 @@ function Reference({ id, view, s }: { id: string; view: ConversationView; s: Spa
       <Block title="Verified transcript">
         <p className="text-ink">{existing.text}</p>
         <p className="mt-1 text-ink-3 tabular">
-          Word error rate {Math.round(existing.wer * 100)}% · character error rate {Math.round(existing.cer * 100)}% · by {existing.reviewer}
+          Word error rate {Math.round(existing.wer * 100)}%, character error rate {Math.round(existing.cer * 100)}%. Verified by {existing.reviewer}.
         </p>
       </Block>
     );
@@ -703,7 +700,7 @@ function Text({ title, text }: { title: string; text: string }) {
   return (
     <details className="mt-4 text-meta" open={text.length < 400}>
       <summary className="cursor-pointer text-[11px] text-ink-3 hover:text-ink-2">
-        {title} · {text.length.toLocaleString()} chars
+        {title} ({text.length.toLocaleString()} characters)
       </summary>
       <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-bg/60 p-2 font-sans text-[12px] leading-relaxed text-ink-2 ring-1 ring-line">{text}</pre>
     </details>

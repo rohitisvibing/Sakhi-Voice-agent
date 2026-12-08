@@ -191,7 +191,7 @@ export function ProfileEditor() {
       <ErrorNote error={save.error} className="mt-6" />
       <div className="sticky bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-10 mt-10 flex justify-end">
         {dirty && (
-          <Button size="lg" disabled={save.isPending} onClick={() => save.mutate(draft)} className="h-12 rounded-full px-7 shadow-[0_10px_40px_-10px_rgb(157_176_255/0.6)]">
+          <Button size="lg" disabled={save.isPending} onClick={() => save.mutate(draft)} className="h-12 rounded-full px-7">
             {save.isPending ? "Saving…" : "Save"}
           </Button>
         )}
@@ -224,7 +224,7 @@ function PlanRow() {
       <span className="min-w-0 truncate text-ink-2">
         {paid ? (
           <>
-            Sakhi <span className="text-ink-3">· {b.cancel_at_period_end ? "ends" : "renews"} {day(b.renews_on)}</span>
+            Sakhi <span className="text-ink-3">({b.cancel_at_period_end ? "ends" : "renews"} {day(b.renews_on)})</span>
           </>
         ) : (
           "Free trial"

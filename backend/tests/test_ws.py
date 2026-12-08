@@ -24,7 +24,7 @@ def test_full_flow_demo(container):
     client.post(f"/api/missions/{m['id']}/approve")
     prepared = client.post(f"/api/missions/{m['id']}/prepare").json()
     opening = prepared["brief"]["opening_statement"]
-    assert "on behalf of" in opening and "AI" not in opening
+    assert "here for" in opening and "AI" not in opening and "calling" not in opening
     conv = client.post("/api/conversations", json={"mission_id": m["id"], "mode": "live"}).json()
 
     with client.websocket_connect(f"/ws/conversations/{conv['id']}") as ws:

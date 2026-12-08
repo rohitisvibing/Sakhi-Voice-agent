@@ -45,26 +45,26 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Sakhi tokens: an indigo night lit by the agent's voice. Dark only. */
+/* Sakhi tokens: black and white. Colour is kept only where it means something (status). */
 :root,
 .dark {
   color-scheme: dark;
-  --bg: #0c0e1a;        /* night */
-  --surface: #141729;   /* dusk */
-  --elevated: #1b1f35;
-  --line: #272b42;      /* mist */
-  --ink: #eceaf5;       /* moon */
-  --ink-2: #8e91ab;     /* haze */
-  --ink-3: #7a7e9c;
-  --aurora: #9db0ff;    /* the agent */
-  --aurora-soft: rgb(157 176 255 / 0.12);
-  --ember: #f3a88a;     /* the other side */
+  --bg: #000000;
+  --surface: #141414;
+  --elevated: #1f1f1f;
+  --line: #2e2e2e;
+  --ink: #ffffff;
+  --ink-2: #b5b5b5;     /* 10:1 on black */
+  --ink-3: #8f8f8f;     /* 6.4:1 on black */
+  --aurora: #ffffff;    /* the agent, and every action */
+  --aurora-soft: rgb(255 255 255 / 0.09);
+  --ember: #a3a3a3;     /* the other side */
   --success: #7ed7ae;   /* sage */
   --warning: #f2c25a;   /* amber: needs you */
   --error: #f07c86;     /* rose */
 
   /* Ambient room light, set by <AmbientGlow>. */
-  --glow-rgb: 157 176 255;
+  --glow-rgb: 255 255 255;
   --glow-a: 0.12;
 
   --background: var(--bg);

@@ -69,12 +69,12 @@ function Trend({ label, points, fmt }: { label: string; points: { day: string; v
       </figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 h-24 w-full" role="img" aria-label={`${label} by day`} onMouseLeave={() => setHover(null)}>
         <line x1={0} x2={W} y1={H - 14} y2={H - 14} stroke="var(--line)" />
-        <path d={`M ${path}`} fill="none" stroke="#338ced" strokeWidth={2} strokeLinejoin="round" />
+        <path d={`M ${path}`} fill="none" stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" />
         {points.map((p, i) =>
           p.v == null ? null : (
             <g key={p.day} onMouseEnter={() => setHover(i)}>
               <rect x={x(i) - 12} y={0} width={24} height={H} fill="transparent" />
-              <circle cx={x(i)} cy={y(p.v)} r={hover === i ? 5 : 4} fill="#338ced" stroke="var(--bg)" strokeWidth={2} />
+              <circle cx={x(i)} cy={y(p.v)} r={hover === i ? 5 : 4} fill="var(--ink)" stroke="var(--bg)" strokeWidth={2} />
             </g>
           ),
         )}
@@ -142,7 +142,7 @@ function Body({ o, base }: { o: O; base: string }) {
             ]}
           />
           <p className="mt-4 text-meta text-ink-3">
-            Average duration {o.duration_s.avg == null ? "—" : `${o.duration_s.avg} s`} · cost per conversation {usd(o.cost_usd.per_conversation)}
+            Average duration {o.duration_s.avg == null ? "—" : `${o.duration_s.avg} s`}. Cost per conversation {usd(o.cost_usd.per_conversation)}.
           </p>
         </section>
 
@@ -156,10 +156,10 @@ function Body({ o, base }: { o: O; base: string }) {
           ) : (
             <Bars
               unit={(v) => `${v}`}
-              rows={Object.entries(o.failures_by_stage).map(([k, v]) => ({ key: k, label: k === "eval" ? "Business outcome" : (trackOf(k)?.label ?? human(k)), value: v, color: trackOf(k)?.color ?? "#8e91ab" }))}
+              rows={Object.entries(o.failures_by_stage).map(([k, v]) => ({ key: k, label: k === "eval" ? "Business outcome" : (trackOf(k)?.label ?? human(k)), value: v, color: trackOf(k)?.color ?? "#8f8f8f" }))}
             />
           )}
-          <Link href={`${base}/failures`} className="mt-3 inline-block text-meta text-aurora hover:underline">
+          <Link href={`${base}/failures`} className="mt-3 inline-block text-meta text-ink underline decoration-ink-3 underline-offset-4 hover:decoration-ink">
             See recurring failures
           </Link>
         </section>

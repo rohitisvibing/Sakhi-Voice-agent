@@ -214,7 +214,7 @@ export function Timeline({
         <button type="button" onClick={() => setWin(full)} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-meta text-ink-2 ring-1 ring-line hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aurora">
           <Maximize2 className="size-3.5" aria-hidden /> Whole conversation
         </button>
-        <span className="ml-2 text-[11px] text-ink-3">Scroll to zoom · drag or shift+scroll to pan</span>
+        <span className="ml-2 text-[11px] text-ink-3">Scroll to zoom. Drag or shift-scroll to pan.</span>
         <span className="ml-auto text-[11px] text-ink-3 tabular">
           {clock(win.a - t0)} – {clock(win.b - t0)}
         </span>
@@ -412,7 +412,7 @@ export function Timeline({
                 const w = Math.max(2, x(end) - xa);
                 return (
                   <g key={s.span_id} data-span role="button" tabIndex={0} aria-label={`State: ${s.name}`} className="cursor-pointer focus:outline-none" onClick={() => onSelect(s.span_id)} onKeyDown={(e) => e.key === "Enter" && onSelect(s.span_id)}>
-                    <rect x={xa} y={r.y + ROW_PAD + 1} width={w} height={LANE - 3} rx={3} fill={i % 2 ? "#5d6079" : "#73768f"} stroke={selected === s.span_id ? "var(--ink)" : "var(--bg)"} strokeWidth={selected === s.span_id ? 2 : 1} />
+                    <rect x={xa} y={r.y + ROW_PAD + 1} width={w} height={LANE - 3} rx={3} fill={i % 2 ? "#3a3a3a" : "#4d4d4d"} stroke={selected === s.span_id ? "var(--ink)" : "var(--bg)"} strokeWidth={selected === s.span_id ? 2 : 1} />
                     {w > 50 && (
                       <text x={xa + 5} y={r.y + ROW_PAD + LANE - 5} className="pointer-events-none fill-ink text-[10px]">
                         {s.name.length * 5.5 < w - 8 ? s.name : ""}
@@ -445,8 +445,8 @@ export function Timeline({
             <p className="font-medium">{hover.s.name}</p>
             <p className="text-ink-2 tabular">
               {clock(hover.s.start - t0)}
-              {hover.s.end != null && hover.s.end > hover.s.start && ` · ${ms(hover.s.end - hover.s.start)}`}
-              {hover.s.status !== "ok" && ` · ${hover.s.status}`}
+              {hover.s.end != null && hover.s.end > hover.s.start && `, ${ms(hover.s.end - hover.s.start)}`}
+              {hover.s.status !== "ok" && `, ${hover.s.status}`}
             </p>
             {hover.s.output && <p className="mt-0.5 line-clamp-2 text-ink-3">{hover.s.output}</p>}
           </div>

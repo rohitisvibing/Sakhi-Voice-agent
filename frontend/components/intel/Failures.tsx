@@ -73,7 +73,7 @@ export function Failures() {
                       <span className="mt-0.5 block truncate text-ink-3">{g.example}</span>
                     </span>
                     <span role="cell" className="flex items-center gap-1.5 text-ink-2">
-                      <span className="size-2 rounded-sm" style={{ background: trackOf(g.stage)?.color ?? "#8e91ab" }} aria-hidden />
+                      <span className="size-2 rounded-sm" style={{ background: trackOf(g.stage)?.color ?? "#8f8f8f" }} aria-hidden />
                       {g.stage === "eval" ? "Business outcome" : (trackOf(g.stage)?.label ?? human(g.stage))}
                     </span>
                     <span role="cell" className="text-right text-ink tabular">
@@ -94,7 +94,7 @@ export function Failures() {
                       <ul className="space-y-1">
                         {g.conversations.map((id) => (
                           <li key={id}>
-                            <Link href={`${base}/c/${id}`} className="text-aurora hover:underline">
+                            <Link href={`${base}/c/${id}`} className="text-ink underline decoration-ink-3 underline-offset-4 hover:decoration-ink">
                               {title(id)}
                             </Link>
                           </li>

@@ -194,19 +194,20 @@ export interface FailureGroup {
   recommendation: string | null;
 }
 
-/* ---------- tracks: one fixed colour per pipeline stage (validated for CVD on the dark surface) ---------- */
+/* ---------- tracks: greys only. Each track has its own labelled row, so colour never carries identity;
+   her speech is white and theirs grey. Red and amber are kept for problems. ---------- */
 export const TRACKS: { id: Track; label: string; color: string; hint: string }[] = [
-  { id: "user_speech", label: "Their speech", color: "#e76624", hint: "When the other side spoke (voice activity, or the meeting's own speaker events)" },
-  { id: "stt", label: "Recognition", color: "#00a888", hint: "Speech to text: from end of speech to the final transcript" },
-  { id: "llm", label: "Model", color: "#338ced", hint: "LLM calls: planning her line, notes, translation fallback, evaluation" },
-  { id: "orchestration", label: "Orchestration", color: "#d28e05", hint: "Safety checks, approvals, nudges, translation, meeting bot, server handovers" },
-  { id: "tts", label: "Synthesis", color: "#9887ef", hint: "Text to speech: from request to the last audio chunk" },
-  { id: "playback", label: "Her speech", color: "#e24d8b", hint: "When her voice played, until the player confirmed the end or it was cut off" },
-  { id: "state", label: "Conversation state", color: "#8e91ab", hint: "Where the negotiation stood, from the notes model" },
-  { id: "eval", label: "Findings", color: "#8e91ab", hint: "Diagnosed problems, placed where they originate" },
+  { id: "user_speech", label: "Their speech", color: "#9e9e9e", hint: "When the other side spoke (voice activity, or the meeting's own speaker events)" },
+  { id: "stt", label: "Recognition", color: "#d4d4d4", hint: "Speech to text: from end of speech to the final transcript" },
+  { id: "llm", label: "Model", color: "#f0f0f0", hint: "LLM calls: planning her line, notes, translation fallback, evaluation" },
+  { id: "orchestration", label: "Orchestration", color: "#bdbdbd", hint: "Safety checks, approvals, nudges, translation, meeting bot, server handovers" },
+  { id: "tts", label: "Synthesis", color: "#d4d4d4", hint: "Text to speech: from request to the last audio chunk" },
+  { id: "playback", label: "Her speech", color: "#ffffff", hint: "When her voice played, until the player confirmed the end or it was cut off" },
+  { id: "state", label: "Conversation state", color: "#8f8f8f", hint: "Where the negotiation stood, from the notes model" },
+  { id: "eval", label: "Findings", color: "#8f8f8f", hint: "Diagnosed problems, placed where they originate" },
 ];
 export const trackOf = (id: string) => TRACKS.find((t) => t.id === id);
-export const SEV_COLOR: Record<Severity, string> = { info: "#8e91ab", warning: "#f2c25a", failure: "#f07c86", critical: "#ff5c6c" };
+export const SEV_COLOR: Record<Severity, string> = { info: "#8f8f8f", warning: "#f2c25a", failure: "#f07c86", critical: "#ff5c6c" };
 export const SEV_LABEL: Record<Severity, string> = { info: "Info", warning: "Warning", failure: "Failure", critical: "Critical" };
 
 const NAMES: Record<string, string> = {
@@ -229,7 +230,7 @@ export const OUTCOME: Record<Summary["outcome"], { label: string; color: string 
   achieved: { label: "Achieved", color: "#7ed7ae" },
   partial: { label: "Partly", color: "#f2c25a" },
   not_achieved: { label: "Not achieved", color: "#f07c86" },
-  unknown: { label: "Unknown", color: "#8e91ab" },
+  unknown: { label: "Unknown", color: "#8f8f8f" },
 };
 
 /* ---------- where data comes from: the admin API, or the static synthetic demo ---------- */

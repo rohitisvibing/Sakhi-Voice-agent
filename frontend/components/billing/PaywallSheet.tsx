@@ -50,7 +50,7 @@ function pay(sub: { subscription_id: string; key_id: string }, me: { name: strin
       name: "Sakhi",
       description: "Monthly plan",
       prefill: { name: me?.name ?? undefined, email: me?.email ?? undefined },
-      theme: { color: "#9db0ff" },
+      theme: { color: "#000000" },
       handler: (r: RazorpayResponse) => resolve(r),
       modal: { ondismiss: () => resolve(null), confirm_close: true },
     });
@@ -121,7 +121,7 @@ export function PaywallSheet() {
           {error}
         </p>
         <p className="mt-1 text-meta text-ink-3">
-          Secure payment by Razorpay ·{" "}
+          Secure payment by Razorpay.{" "}
           <Link href="/legal" className="underline decoration-line underline-offset-4 hover:text-ink-2" onClick={() => closePaywall(false)}>
             Terms &amp; refunds
           </Link>

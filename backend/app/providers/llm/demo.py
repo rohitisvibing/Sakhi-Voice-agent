@@ -127,16 +127,15 @@ class DemoLLM(LLMProvider):
         who = name.group(1).strip() if name else "my principal"
         target = re.search(r'"targets": \[\{"name": "[^"]+", "label": "([^"]+)", "value": ([\d.]+)',
                            user)
-        purpose = (f"to discuss the {target.group(1).lower()}" if target
+        purpose = (f"about the {target.group(1).lower()}" if target
                    else "about the matter we need to settle")
         agent = re.search(r"AGENT NAME: (.+)", user)
         agent_name = agent.group(1).strip() if agent and "(none)" not in agent.group(1) else None
         announce = re.search(r"ANNOUNCE AI: yes", user) is not None
-        me = (f"this is {agent_name}" if agent_name else "I'm an assistant") + (
-            ", an AI assistant," if announce else "")
+        me = (agent_name or "an assistant") + (", an AI assistant," if announce else "")
         return PreparationBrief(
-            opening_statement=(f"Hello, {me} calling on behalf of {who}. "
-                               f"I'm calling {purpose}. Is this a good time to talk?"),
+            opening_statement=(f"Hello, I'm {me}{'' if announce else ','} here for {who}. "
+                               f"I'd like to talk {purpose}. Is now a good time?"),
             strategy_steps=["Confirm they have a few minutes", "Explain the request and reasons",
                             "Anchor at the target", "Trade small concessions for commitment"],
             anticipated_objections=[

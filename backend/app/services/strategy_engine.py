@@ -27,7 +27,7 @@ async def prepare(llm: LLMProvider, spec: MissionSpec, profile: PrincipalProfile
     )
     if spec.communication.announce_ai and not _AI_DISCLOSURE.search(brief.opening_statement):
         brief.opening_statement = (
-            f"Hello, I'm {agent_name(spec)}, an AI assistant calling on behalf of "
+            f"Hello, I'm {agent_name(spec)}, an AI assistant speaking for "
             f"{profile.display_name()}. "
             + brief.opening_statement)
     return brief

@@ -244,7 +244,7 @@ function RoundButton({
         className={cn(
           "grid size-16 place-items-center rounded-full transition-[transform,background-color] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
           tone === "answer"
-            ? "bg-aurora text-bg shadow-[0_0_48px_-8px_rgb(157_176_255/0.8)] hover:bg-[#b3c2ff] focus-visible:ring-aurora"
+            ? "bg-aurora text-bg hover:bg-white/85 focus-visible:ring-aurora"
             : "text-ink-2 ring-1 ring-line hover:bg-elevated hover:text-ink focus-visible:ring-ink-2",
         )}
       >

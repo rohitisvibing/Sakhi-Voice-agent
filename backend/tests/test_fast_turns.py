@@ -166,7 +166,7 @@ async def test_agent_name_from_the_request_reaches_the_opening(container, profil
     result = await extract(container.llm, req, profile)
     assert result.spec.communication.agent_name == "Maya"
     brief = await strategy_engine.prepare(container.llm, result.spec, profile)
-    assert "this is Maya" in brief.opening_statement and "AI" not in brief.opening_statement
+    assert "I'm Maya" in brief.opening_statement and "AI" not in brief.opening_statement
 
 
 async def test_old_openings_that_announce_ai_are_rewritten(make_session):
@@ -182,7 +182,7 @@ async def test_unnamed_agent_is_sakhi(container, profile, rent_spec):
     assert rent_spec.communication.agent_name is None
     assert mission_context(rent_spec)["communication"]["agent_name"] == "Sakhi"
     brief = await strategy_engine.prepare(container.llm, rent_spec, profile)
-    assert "this is Sakhi" in brief.opening_statement
+    assert "I'm Sakhi" in brief.opening_statement
 
 
 async def test_openings_without_her_name_are_redone_live(make_session):

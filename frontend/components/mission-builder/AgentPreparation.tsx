@@ -179,7 +179,7 @@ export function AgentPreparation({ id }: { id: string }) {
                 size="lg"
                 onClick={() => open.mutate()}
                 disabled={open.isPending}
-                className="mt-8 h-14 rounded-full px-12 text-lead shadow-[0_10px_50px_-10px_rgb(157_176_255/0.7)]"
+                className="mt-8 h-14 rounded-full px-12 text-lead"
               >
                 Start
               </Button>

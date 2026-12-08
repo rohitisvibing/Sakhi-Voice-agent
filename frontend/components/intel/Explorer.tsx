@@ -106,8 +106,9 @@ export function Explorer() {
                         {r.story ?? r.title ?? "Untitled"}
                       </a>
                       <span className="block truncate text-[11px] text-ink-3">
-                        {r.conversation_id.slice(0, 18)} · {r.mode}
-                        {r.telemetry !== "full" && ` · ${r.telemetry}`}
+                        {r.conversation_id.slice(0, 18)}
+                        <span className="ml-2">{r.mode}</span>
+                        {r.telemetry !== "full" && <span className="ml-2">{r.telemetry}</span>}
                       </span>
                     </td>
                     <td className="px-2 py-2.5 text-ink-2">{r.language ?? "—"}</td>

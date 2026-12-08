@@ -502,7 +502,7 @@ export function Workspace({ id }: { id: string }) {
           >
             <Button
               size="lg"
-              className="pointer-events-auto h-14 rounded-full px-12 text-lead shadow-[0_10px_50px_-10px_rgb(157_176_255/0.7)]"
+              className="pointer-events-auto h-14 rounded-full px-12 text-lead"
               onClick={begun ? resume : start}
               disabled={view.socket !== "open"}
             >
@@ -518,7 +518,7 @@ export function Workspace({ id }: { id: string }) {
           >
             <Button
               size="lg"
-              className="h-14 rounded-full px-10 text-lead shadow-[0_10px_50px_-10px_rgb(126_215_174/0.6)]"
+              className="h-14 rounded-full px-10 text-lead"
               disabled={!view.report && view.reportPending}
               nativeButton={false}
               render={<Link href={`/conversations/${id}/report`} />}

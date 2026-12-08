@@ -119,8 +119,8 @@ const Row = memo(function Row({
           {status === "noted" && <span className="shrink-0 text-ink-3">noted</span>}
           {status === "applied" &&
             (appliedIn ? (
-              <button type="button" className="shrink-0 text-aurora hover:underline" onClick={() => onJump(appliedIn)} aria-label="Applied. Show the line.">
-                used ↗
+              <button type="button" className="shrink-0 text-ink underline decoration-ink-3 underline-offset-4 hover:decoration-ink" onClick={() => onJump(appliedIn)} aria-label="Applied. Show the line.">
+                used
               </button>
             ) : (
               <span className="shrink-0 text-aurora">used</span>

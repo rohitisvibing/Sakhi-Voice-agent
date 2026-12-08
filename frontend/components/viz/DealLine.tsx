@@ -160,7 +160,7 @@ export function DealLine({ deal, play = false, className }: { deal: Deal; play?:
         })}
         {agreed != null && (
           <motion.span
-            className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[3px] bg-success shadow-[0_0_16px_rgb(126_215_174/0.6)]"
+            className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[3px] bg-success"
             style={{ left: `${x(agreed)}%` }}
             initial={anim ? { opacity: 0, scale: 0.2 } : false}
             animate={{ opacity: 1, scale: 1 }}

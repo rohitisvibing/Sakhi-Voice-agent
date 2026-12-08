@@ -16,9 +16,9 @@ import type { ConversationState } from "@/types/api";
 export type RGB = [number, number, number];
 
 const C = {
-  aurora: [157, 176, 255] as RGB,
-  ember: [243, 168, 138] as RGB,
-  grey: [120, 124, 150] as RGB,
+  aurora: [255, 255, 255] as RGB,
+  ember: [163, 163, 163] as RGB,
+  grey: [110, 110, 110] as RGB,
   success: [126, 215, 174] as RGB,
   warning: [242, 194, 90] as RGB,
   error: [240, 124, 134] as RGB,

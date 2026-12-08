@@ -99,7 +99,7 @@ _OVERRUN_GRACE_SHARE = 0.15
 def overrun_grace(allowance: float) -> float:
     return max(_OVERRUN_GRACE_MIN_S, min(_OVERRUN_GRACE_S, allowance * _OVERRUN_GRACE_SHARE))
 WRAP_UP_DIRECTIVE = (
-    "Talk time is up. Close the call now, politely and briefly: say you need to stop here "
+    "Talk time is up. Close the conversation now, politely and briefly: say you need to stop here "
     "and that the principal will follow up. Make no new offers. Set end_conversation=true.")
 _SAYS_AI = re.compile(r"\b(ai|a\.i\.|artificial intelligence)\b|ಎಐ|एआई|ஏஐ|ఏఐ", re.IGNORECASE)
 # Sakhi as written in the scripts an opening may use.
@@ -869,7 +869,7 @@ class LiveSession:
             await self.speak_agent_plan(plan)
         else:
             await self.run_agent_turn(
-                directive="Open the conversation: introduce yourself by your name as calling on "
+                directive="Open the conversation: introduce yourself by your name as speaking on "
                           "the principal's behalf, then state the purpose.",
                 is_opening=True)
 

@@ -98,7 +98,7 @@ export function PaywallSheet() {
     >
       <SheetContent
         side="bottom"
-        className="mx-auto w-full max-w-md items-center gap-0 rounded-t-[2rem] border-0 bg-surface px-6 pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-9 text-center ring-1 ring-aurora/25 sm:bottom-6 sm:rounded-[2rem]"
+        className="mx-auto w-full max-w-md items-center gap-0 rounded-t-[2rem] border-0 bg-[var(--sheet)] backdrop-blur-2xl px-6 pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-9 text-center ring-1 ring-aurora/25 sm:bottom-6 sm:rounded-[2rem]"
       >
         <StatusGlyph state="ready" size={32} label="" />
         <SheetTitle className="mt-5 font-serif text-[2rem] font-normal leading-[1.05] text-ink">

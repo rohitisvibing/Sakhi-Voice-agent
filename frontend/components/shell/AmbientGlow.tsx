@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { ConversationState } from "@/types/api";
 import { STATE_PARAMS } from "@/components/orb/AgentOrb";
-import { forLight, isLightTheme, type RGB } from "@/lib/theme";
+import { drawsAsInk, forLight, type RGB } from "@/lib/theme";
 
 const PETAL: RGB = [238, 196, 208];
 
@@ -29,7 +29,7 @@ export function AmbientGlow({ state, levelRef }: { state: ConversationState; lev
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0;
     let level = 0;
-    const light = isLightTheme();
+    const light = drawsAsInk();
 
     const target = (): [number, number, number, number] => {
       const p = STATE_PARAMS[stateRef.current];

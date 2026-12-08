@@ -9,7 +9,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { GREETINGS } from "./greetings";
-import { isLightTheme } from "@/lib/theme";
+import { drawsAsInk, isVivid } from "@/lib/theme";
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const T_SPHERE = 1700; // resting as her orb
@@ -30,6 +30,7 @@ const vertex = /* glsl */ `
   uniform vec2 uPointer;
   uniform vec2 uTilt;
   uniform float uDpr;
+  uniform float uScale;
   varying float vSeed;
   varying float vDepth;
 
@@ -63,13 +64,14 @@ const vertex = /* glsl */ `
     p.xy += normalize(away + vec2(0.0001)) * (1.0 - smoothstep(0.0, 110.0, d)) * 26.0;
     vDepth = p.z;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p.xy, 0.0, 1.0);
-    gl_PointSize = (1.6 + 1.1 * (p.z * 0.5 + 0.5) + aSeed * 0.6) * uDpr;
+    gl_PointSize = (1.6 + 1.1 * (p.z * 0.5 + 0.5) + aSeed * 0.6) * uDpr * uScale;
   }
 `;
 
 const fragment = /* glsl */ `
   uniform vec3 uAurora;
   uniform vec3 uEmber;
+  uniform float uGain;
   varying float vSeed;
   varying float vDepth;
   void main() {
@@ -78,7 +80,7 @@ const fragment = /* glsl */ `
     if (r > 0.5) discard;
     float soft = smoothstep(0.5, 0.0, r);
     vec3 col = vSeed > 0.93 ? uEmber : uAurora;
-    float alpha = soft * (0.55 + 0.45 * (vDepth * 0.5 + 0.5));
+    float alpha = min(1.0, soft * (0.55 + 0.45 * (vDepth * 0.5 + 0.5)) * uGain);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -215,8 +217,11 @@ export default function ScriptField({ onWord, onFail, stageY }: FieldProps) {
       uPointer: { value: new THREE.Vector2(1e5, 1e5) },
       uTilt: { value: new THREE.Vector2() },
       uDpr: { value: dpr },
-      uAurora: { value: color("--aurora", "#000000") },
-      uEmber: { value: color("--ember", "#6b6b6b") },
+      uAurora: { value: color("--orb-ink", "#ffffff") },
+      uEmber: { value: color("--orb-ember", "#ffd7c4") },
+      // On the light leak, white points need a little more body to read against the pink.
+      uScale: { value: isVivid() ? 1.3 : 1 },
+      uGain: { value: isVivid() ? 1.35 : 1 },
     };
     const mat = new THREE.ShaderMaterial({
       vertexShader: vertex,
@@ -224,8 +229,8 @@ export default function ScriptField({ onWord, onFail, stageY }: FieldProps) {
       uniforms,
       transparent: true,
       depthWrite: false,
-      // Light page: dark dots painted normally. Dark page: additive glow.
-      blending: isLightTheme() ? THREE.NormalBlending : THREE.AdditiveBlending,
+      // On colour or dark: additive light. On a plain light page: dark dots painted normally.
+      blending: drawsAsInk() ? THREE.NormalBlending : THREE.AdditiveBlending,
     });
     const points = new THREE.Points(geo, mat);
     points.frustumCulled = false;

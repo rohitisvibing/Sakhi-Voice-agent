@@ -590,7 +590,7 @@ export function Workspace({ id }: { id: string }) {
       )}
 
       <Sheet open={stateOpen} onOpenChange={setStateOpen}>
-        <SheetContent side="bottom" className="max-h-[80dvh] overflow-y-auto rounded-t-3xl border-line bg-surface px-6 pb-10 pt-6">
+        <SheetContent side="bottom" className="max-h-[80dvh] overflow-y-auto rounded-t-3xl border-line bg-[var(--sheet)] backdrop-blur-2xl px-6 pb-10 pt-6">
           <SheetTitle className="sr-only">Mission</SheetTitle>
           {spec && <MissionStatePanel spec={spec} n={view.negotiation} />}
         </SheetContent>

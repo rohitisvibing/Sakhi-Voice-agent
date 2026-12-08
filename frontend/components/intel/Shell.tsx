@@ -22,7 +22,7 @@ export function IntelShell({ demo, children }: { demo: boolean; children: React.
         <Suspense fallback={<Rail base={base} demo={demo} path="" />}>
           <CurrentRail base={base} demo={demo} />
         </Suspense>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 bg-white/88">
           {demo && (
             <div role="note" className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-6 py-2 text-meta text-warning">
               <span className="font-medium">Synthetic demonstration data.</span>

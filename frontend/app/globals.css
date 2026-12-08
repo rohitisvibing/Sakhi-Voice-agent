@@ -45,40 +45,40 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Sakhi tokens: black and white. Light by default; the dark set stays below under .dark.
-   Colour is kept only where it means something (status). */
+/* Sakhi tokens: light leak. Bands of violet, orchid, pink, coral and orange drift behind
+   everything, under film grain, with a burnt shadow in the bottom-right corner. Text is black, secondary
+   text translucent black (it takes the colour beneath it), panels frosted white. The dark set
+   stays below under .dark. */
 :root {
   color-scheme: light;
-  --bg: #ffffff;
-  --surface: #f4f4f4;
-  --elevated: #ebebeb;
-  --line: #dcdcdc;
+  --vivid: 1;           /* read by the orb: draw as light on colour */
+  --bg: #ffffff;        /* paper: text on black buttons, frosted panels */
+  --canvas: #e86ad0;    /* under the moving bands */
+  --surface: rgb(255 255 255 / 0.55);
+  --elevated: rgb(255 255 255 / 0.74);
+  --sheet: rgb(255 255 255 / 0.9);
+  --line: rgb(0 0 0 / 0.14);
   --ink: #000000;
-  --ink-2: #4a4a4a;     /* 8.9:1 on white */
-  --ink-3: #6b6b6b;     /* 5.3:1 on white */
-  --aurora: #000000;    /* the agent, and every action */
-  --aurora-soft: rgb(0 0 0 / 0.06);
-  --ember: #6b6b6b;     /* the other side */
-  --success: #1d7a4c;
-  --warning: #9a6200;   /* needs you */
-  --error: #c0283a;
+  --ink-2: rgb(0 0 0 / 0.8);    /* ≥ 5.2:1 on every band */
+  --ink-3: rgb(0 0 0 / 0.72);   /* ≥ 4.5:1 on every band */
+  --aurora: #000000;            /* every action */
+  --aurora-soft: rgb(255 255 255 / 0.42);
+  --ember: rgb(0 0 0 / 0.6);    /* the other side */
+  --success: #032a15;  /* status colours are deep so they read on every band */
+  --warning: #362100;   /* needs you */
+  --error: #520512;
+  --orb-ink: #ffffff;   /* the orb is light caught in the colour */
+  --orb-ember: #ffd7c4;
 
-  /* Mogra (jasmine): the page carries the flower's colours. A bud's pink tip at the top,
-     white petals in the middle, a little stem green at the very bottom. */
-  --petal: #fbeef2;
-  --leaf: #eef4ec;
-  --paper: linear-gradient(180deg, var(--petal) 0%, #fdf6f8 16%, var(--bg) 40%, var(--bg) 66%,
-    #f8faf6 84%, var(--leaf) 100%);
-
-  /* Ambient room light, set by <AmbientGlow>: neutral states glow petal pink. */
-  --glow-rgb: 238 196 208;
-  --glow-a: 0.2;
+  /* Ambient room light, set by <AmbientGlow>: a white bloom. */
+  --glow-rgb: 255 255 255;
+  --glow-a: 0.18;
 
   --background: var(--bg);
   --foreground: var(--ink);
   --card: var(--surface);
   --card-foreground: var(--ink);
-  --popover: var(--elevated);
+  --popover: #ffffff;
   --popover-foreground: var(--ink);
   --primary: var(--aurora);
   --primary-foreground: var(--bg);
@@ -110,7 +110,10 @@
 
 .dark {
   color-scheme: dark;
-  --paper: linear-gradient(180deg, #120c0e 0%, #000000 38%, #000000 70%, #080b07 100%);
+  --vivid: 0;
+  --canvas: #000000;
+  --popover: #1f1f1f;
+  --sheet: #141414;
   --bg: #000000;
   --surface: #141414;
   --elevated: #1f1f1f;
@@ -166,19 +169,60 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply text-foreground;
+    background-color: var(--canvas);
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
   }
-  /* The page itself: one fixed layer behind everything (a fixed background-attachment
-     misbehaves on iOS Safari, a fixed pseudo-element doesn't). */
+  /* The light leak. ::before is a strip three screens wide whose two halves are identical,
+     sliding left by one half per loop, so the bands drift forever without a seam. Moving it
+     with transform keeps it on the compositor. ::after holds what doesn't move: the burnt
+     shadow in the bottom-right corner (kept clear of where screens put text) and the grain. */
   body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 300%;
+    height: 100%;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.12) 0%, transparent 34%, transparent 72%,
+        rgb(90 10 60 / 0.06) 100%),
+      linear-gradient(90deg,
+        #b27cf5 0%, #be7cf4 8%, #e46ff0 14%, #ee6cd2 20%, #f06bb2 27%, #ef6c86 32%,
+        #ed6e5c 36%, #ea7a35 40%, #ec7550 43%, #e96fc4 46%, #b27cf5 50%,
+        #be7cf4 58%, #e46ff0 64%, #ee6cd2 70%, #f06bb2 77%, #ef6c86 82%,
+        #ed6e5c 86%, #ea7a35 90%, #ec7550 93%, #e96fc4 96%, #b27cf5 100%);
+    will-change: transform;
+    animation: sakhi-drift 150s linear infinite;
+  }
+  body::after {
     content: "";
     position: fixed;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    background: var(--paper);
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 -.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
+      radial-gradient(38vw 30vh at 108% 106%, rgb(26 12 8 / 0.88), rgb(70 26 12 / 0.45) 40%,
+        transparent 74%);
+    opacity: 0.75;
+  }
+  /* Phones scroll long pages through that corner: keep the shadow small there. */
+  @media (max-width: 640px) {
+    body::after {
+      background:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 -.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
+        radial-gradient(34vw 18vh at 110% 104%, rgb(26 12 8 / 0.7), rgb(70 26 12 / 0.35) 40%,
+          transparent 74%);
+    }
+  }
+  @keyframes sakhi-drift {
+    to {
+      transform: translate3d(-50%, 0, 0);
+    }
   }
   ::selection {
     background: var(--aurora-soft);
@@ -191,6 +235,9 @@
     font-variant-numeric: tabular-nums;
   }
   @media (prefers-reduced-motion: reduce) {
+    body::before {
+      animation: none;
+    }
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
@@ -212,7 +259,8 @@
     radial-gradient(40rem 30rem at 50% 115%, rgb(var(--glow-rgb) / calc(var(--glow-a) * 0.45)), transparent 70%);
 }
 
-/* Full-screen overlays that must hide the page still wear the page's colours. */
+/* Full-screen overlays that must hide the page still wear its colours (held still). */
 .paper {
-  background: var(--bg) var(--paper);
+  background: linear-gradient(90deg, #b27cf5 0%, #e46ff0 22%, #ee6cd2 40%, #ef6c86 64%,
+    #ea7a35 88%, #c8642a 100%);
 }

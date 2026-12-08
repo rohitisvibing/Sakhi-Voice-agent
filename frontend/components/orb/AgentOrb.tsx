@@ -12,13 +12,13 @@
 
 import { useEffect, useRef } from "react";
 import type { ConversationState } from "@/types/api";
-import { forLight, isLightTheme } from "@/lib/theme";
+import { drawsAsInk, forLight, isVivid } from "@/lib/theme";
 
 export type RGB = [number, number, number];
 
 const C = {
   aurora: [255, 255, 255] as RGB,
-  ember: [163, 163, 163] as RGB,
+  ember: [255, 215, 196] as RGB,
   grey: [110, 110, 110] as RGB,
   success: [126, 215, 174] as RGB,
   warning: [242, 194, 90] as RGB,
@@ -120,7 +120,9 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const dots = buildSphere(DOTS);
-    const light = isLightTheme();
+    const light = drawsAsInk();
+    // On the light leak the orb is a pearl: light caught in the colour, with a soft core.
+    const vivid = isVivid();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let width = 0;
     let height = 0;
@@ -168,13 +170,23 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
       ctx.clearRect(0, 0, width, height);
 
       // Halo: strength follows the state and, when speaking or listening, the voice.
-      const glow = p.glow + lv * 0.5;
+      const glow = (p.glow + lv * 0.5) * (vivid ? 2.2 : 1);
       const g = ctx.createRadialGradient(cx, cy, R * 0.15, cx, cy, R * 1.55);
       g.addColorStop(0, `rgba(${tr | 0},${tg | 0},${tb | 0},${0.22 * glow})`);
       g.addColorStop(0.55, `rgba(${tr | 0},${tg | 0},${tb | 0},${0.08 * glow})`);
       g.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, width, height);
+      if (vivid) {
+        const core = ctx.createRadialGradient(cx - R * 0.22, cy - R * 0.26, 0, cx, cy, R * 0.98);
+        core.addColorStop(0, `rgba(255,255,255,${0.34 * p.alpha})`);
+        core.addColorStop(0.6, `rgba(${tr | 0},${tg | 0},${tb | 0},${0.12 * p.alpha})`);
+        core.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R * 0.98, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.globalCompositeOperation = light ? "source-over" : "lighter";
       const cosR = Math.cos(rot);
@@ -208,7 +220,7 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
         const near = Math.max(0, Math.min(1, depth));
         let a = p.alpha * (0.12 + near * 0.88);
         if (p.band > 0.001) a += p.band * 0.55 * Math.exp(-((d.y - bandY) ** 2) / 0.012) * near;
-        a = Math.min(1, light ? a * 1.3 : a);
+        a = Math.min(1, light ? a * 1.3 : vivid ? a * 1.15 : a);
         const white = 0.15 + near * 0.35;
         const hi = light ? 0 : 255; // highlights move toward the page's ink
         const r = lerp(tr, hi, white) | 0;
@@ -216,7 +228,7 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
         const b = lerp(tb, hi, white) | 0;
         ctx.fillStyle = `rgba(${r},${gg},${b},${a})`;
         ctx.beginPath();
-        ctx.arc(px, py, dotBase * (0.45 + near * 1.05), 0, Math.PI * 2);
+        ctx.arc(px, py, dotBase * (0.45 + near * 1.05) * (vivid ? 1.2 : 1), 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalCompositeOperation = "source-over";

@@ -31,7 +31,7 @@ export function ApprovalSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="bottom"
-        className="mx-auto max-h-[90dvh] w-full max-w-xl gap-5 overflow-y-auto rounded-t-[2rem] border-0 bg-surface px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-7 ring-1 ring-warning/30 sm:bottom-6 sm:rounded-[2rem]"
+        className="mx-auto max-h-[90dvh] w-full max-w-xl gap-5 overflow-y-auto rounded-t-[2rem] border-0 bg-[var(--sheet)] backdrop-blur-2xl px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-7 ring-1 ring-warning/30 sm:bottom-6 sm:rounded-[2rem]"
       >
         <div>
           <SheetTitle className="font-serif text-[2rem] font-normal leading-none text-ink">Your call</SheetTitle>

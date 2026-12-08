@@ -106,7 +106,7 @@ export function MeetBot() {
   }, []);
 
   return (
-    <main className="grid h-dvh place-items-center overflow-hidden bg-bg">
+    <main className="paper grid h-dvh place-items-center overflow-hidden">
       <div className="relative grid place-items-center">
         <span
           aria-hidden

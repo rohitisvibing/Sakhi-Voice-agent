@@ -237,7 +237,7 @@ export function Timeline({
               <rect x={GUTTER} y={0} width={plotW + 12} height={height} />
             </clipPath>
             <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <line x1="0" y1="0" x2="0" y2="6" stroke="#f07c86" strokeWidth="2" strokeOpacity="0.55" />
+              <line x1="0" y1="0" x2="0" y2="6" stroke="#c0283a" strokeWidth="2" strokeOpacity="0.55" />
             </pattern>
           </defs>
 
@@ -412,7 +412,7 @@ export function Timeline({
                 const w = Math.max(2, x(end) - xa);
                 return (
                   <g key={s.span_id} data-span role="button" tabIndex={0} aria-label={`State: ${s.name}`} className="cursor-pointer focus:outline-none" onClick={() => onSelect(s.span_id)} onKeyDown={(e) => e.key === "Enter" && onSelect(s.span_id)}>
-                    <rect x={xa} y={r.y + ROW_PAD + 1} width={w} height={LANE - 3} rx={3} fill={i % 2 ? "#3a3a3a" : "#4d4d4d"} stroke={selected === s.span_id ? "var(--ink)" : "var(--bg)"} strokeWidth={selected === s.span_id ? 2 : 1} />
+                    <rect x={xa} y={r.y + ROW_PAD + 1} width={w} height={LANE - 3} rx={3} fill={i % 2 ? "#e3e3e3" : "#d2d2d2"} stroke={selected === s.span_id ? "var(--ink)" : "var(--bg)"} strokeWidth={selected === s.span_id ? 2 : 1} />
                     {w > 50 && (
                       <text x={xa + 5} y={r.y + ROW_PAD + LANE - 5} className="pointer-events-none fill-ink text-[10px]">
                         {s.name.length * 5.5 < w - 8 ? s.name : ""}

@@ -43,7 +43,7 @@ export function Landing() {
       <div
         aria-hidden
         className="pointer-events-none fixed inset-0"
-        style={{ background: `radial-gradient(60% 45% at 50% ${narrow ? 30 : 34}%, rgb(255 255 255 / 0.05), transparent 70%)` }}
+        style={{ background: `radial-gradient(60% 45% at 50% ${narrow ? 30 : 34}%, rgb(0 0 0 / 0.035), transparent 70%)` }}
       />
       <div className="fixed inset-0" aria-hidden>
         {plain ? (

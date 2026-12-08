@@ -45,27 +45,27 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Sakhi tokens: black and white. Colour is kept only where it means something (status). */
-:root,
-.dark {
-  color-scheme: dark;
-  --bg: #000000;
-  --surface: #141414;
-  --elevated: #1f1f1f;
-  --line: #2e2e2e;
-  --ink: #ffffff;
-  --ink-2: #b5b5b5;     /* 10:1 on black */
-  --ink-3: #8f8f8f;     /* 6.4:1 on black */
-  --aurora: #ffffff;    /* the agent, and every action */
-  --aurora-soft: rgb(255 255 255 / 0.09);
-  --ember: #a3a3a3;     /* the other side */
-  --success: #7ed7ae;   /* sage */
-  --warning: #f2c25a;   /* amber: needs you */
-  --error: #f07c86;     /* rose */
+/* Sakhi tokens: black and white. Light by default; the dark set stays below under .dark.
+   Colour is kept only where it means something (status). */
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f4f4f4;
+  --elevated: #ebebeb;
+  --line: #dcdcdc;
+  --ink: #000000;
+  --ink-2: #4a4a4a;     /* 8.9:1 on white */
+  --ink-3: #6b6b6b;     /* 5.3:1 on white */
+  --aurora: #000000;    /* the agent, and every action */
+  --aurora-soft: rgb(0 0 0 / 0.06);
+  --ember: #6b6b6b;     /* the other side */
+  --success: #1d7a4c;
+  --warning: #9a6200;   /* needs you */
+  --error: #c0283a;
 
   /* Ambient room light, set by <AmbientGlow>. */
-  --glow-rgb: 255 255 255;
-  --glow-a: 0.12;
+  --glow-rgb: 0 0 0;
+  --glow-a: 0.04;
 
   --background: var(--bg);
   --foreground: var(--ink);
@@ -99,6 +99,27 @@
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--line);
   --sidebar-ring: var(--aurora);
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #141414;
+  --elevated: #1f1f1f;
+  --line: #2e2e2e;
+  --ink: #ffffff;
+  --ink-2: #b5b5b5;     /* 10:1 on black */
+  --ink-3: #8f8f8f;     /* 6.4:1 on black */
+  --aurora: #ffffff;    /* the agent, and every action */
+  --aurora-soft: rgb(255 255 255 / 0.09);
+  --ember: #a3a3a3;     /* the other side */
+  --success: #7ed7ae;   /* sage */
+  --warning: #f2c25a;   /* amber: needs you */
+  --error: #f07c86;     /* rose */
+
+  /* Ambient room light, set by <AmbientGlow>. */
+  --glow-rgb: 255 255 255;
+  --glow-a: 0.12;
 }
 
 @theme inline {

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { ConversationState } from "@/types/api";
 import { STATE_PARAMS } from "@/components/orb/AgentOrb";
+import { forLight, isLightTheme } from "@/lib/theme";
 
 /**
  * The room light. A fixed layer behind the page whose colour and strength follow the
@@ -26,13 +27,15 @@ export function AmbientGlow({ state, levelRef }: { state: ConversationState; lev
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0;
     let level = 0;
+    const light = isLightTheme();
 
     const target = (): [number, number, number, number] => {
       const p = STATE_PARAMS[stateRef.current];
       const raw = Math.min(1, Math.max(0, levelRef?.current ?? 0));
       level += (raw - level) * (raw > level ? 0.35 : 0.08);
       const a = 0.05 + p.glow * 0.45 + level * p.levelGain * 0.5;
-      return [p.tint[0], p.tint[1], p.tint[2], a];
+      const t = light ? forLight(p.tint) : p.tint;
+      return [t[0], t[1], t[2], light ? a * 0.35 : a];
     };
     const apply = (v: [number, number, number, number]) => {
       node.style.setProperty("--glow-rgb", `${v[0] | 0} ${v[1] | 0} ${v[2] | 0}`);

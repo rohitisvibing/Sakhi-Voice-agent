@@ -18,7 +18,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           {children}
           <PaywallSheet />
         </AuthGate>
-        <Toaster position="top-center" theme="dark" />
+        <Toaster position="top-center" theme="light" />
       </TooltipProvider>
     </QueryClientProvider>
   );

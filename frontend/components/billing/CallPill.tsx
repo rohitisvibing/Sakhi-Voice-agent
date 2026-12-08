@@ -22,7 +22,7 @@ export function CallPill({ show, used, price }: { show: boolean; used: boolean; 
         >
           <motion.div
             layout
-            className="flex h-11 items-center gap-3 overflow-hidden rounded-full bg-surface/90 pl-4 pr-1.5 text-meta shadow-[0_12px_40px_-12px_rgb(0_0_0/0.6)] ring-1 ring-line backdrop-blur-md"
+            className="flex h-11 items-center gap-3 overflow-hidden rounded-full bg-surface/90 pl-4 pr-1.5 text-meta shadow-[0_12px_40px_-12px_rgb(0_0_0/0.18)] ring-1 ring-line backdrop-blur-md"
             exit={reduce ? undefined : { width: 44, paddingRight: 0, transition: { duration: 0.4, ease: [0.6, 0, 0.4, 1] } }}
           >
             <span aria-hidden className="relative grid size-2.5 shrink-0 place-items-center">

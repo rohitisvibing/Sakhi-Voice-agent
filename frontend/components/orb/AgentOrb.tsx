@@ -12,6 +12,7 @@
 
 import { useEffect, useRef } from "react";
 import type { ConversationState } from "@/types/api";
+import { forLight, isLightTheme } from "@/lib/theme";
 
 export type RGB = [number, number, number];
 
@@ -119,6 +120,7 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const dots = buildSphere(DOTS);
+    const light = isLightTheme();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let width = 0;
     let height = 0;
@@ -161,7 +163,7 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
       const cy = height / 2 + Math.sin(time * 0.8) * p.float * size;
       const breathe = 1 + Math.sin(time * 1.4) * p.breathe;
       const R = (size / 2) * 0.78 * p.radius * breathe * (1 + lv * 0.35);
-      const [tr, tg, tb] = p.tint;
+      const [tr, tg, tb] = light ? forLight(p.tint) : p.tint;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -174,7 +176,7 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, width, height);
 
-      ctx.globalCompositeOperation = "lighter";
+      ctx.globalCompositeOperation = light ? "source-over" : "lighter";
       const cosR = Math.cos(rot);
       const sinR = Math.sin(rot);
       const tilt = 0.38;
@@ -208,9 +210,10 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
         if (p.band > 0.001) a += p.band * 0.55 * Math.exp(-((d.y - bandY) ** 2) / 0.012) * near;
         a = Math.min(1, a);
         const white = 0.15 + near * 0.35;
-        const r = lerp(tr, 255, white) | 0;
-        const gg = lerp(tg, 255, white) | 0;
-        const b = lerp(tb, 255, white) | 0;
+        const hi = light ? 0 : 255; // highlights move toward the page's ink
+        const r = lerp(tr, hi, white) | 0;
+        const gg = lerp(tg, hi, white) | 0;
+        const b = lerp(tb, hi, white) | 0;
         ctx.fillStyle = `rgba(${r},${gg},${b},${a})`;
         ctx.beginPath();
         ctx.arc(px, py, dotBase * (0.45 + near * 1.05), 0, Math.PI * 2);

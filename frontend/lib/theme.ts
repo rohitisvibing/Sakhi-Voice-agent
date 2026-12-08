@@ -1,0 +1,19 @@
+/** Canvas and WebGL can't read CSS: this tells them whether the page is light or dark. */
+
+export type RGB = [number, number, number];
+
+export function isLightTheme(): boolean {
+  if (typeof window === "undefined") return true;
+  const hex = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return true;
+  const n = parseInt(m[1], 16);
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.5;
+}
+
+/** A colour drawn for a dark page, made to read on a light one: greys invert, colours darken. */
+export function forLight([r, g, b]: RGB): RGB {
+  if (Math.abs(r - g) < 8 && Math.abs(g - b) < 8) return [255 - r, 255 - g, 255 - b];
+  return [r * 0.62, g * 0.62, b * 0.62];
+}

@@ -30,9 +30,9 @@ import { Timeline, type Focus } from "./Timeline";
 
 const KIND: Record<Finding["kind"], string> = { confirmed: "Confirmed", suspected_root_cause: "Suspected root cause", symptom: "Downstream symptom" };
 const RESULT: Record<Evaluation["result"], { label: string; color: string }> = {
-  pass: { label: "Pass", color: "#7ed7ae" },
-  partial: { label: "Partial", color: "#f2c25a" },
-  fail: { label: "Fail", color: "#f07c86" },
+  pass: { label: "Pass", color: "#1d7a4c" },
+  partial: { label: "Partial", color: "#9a6200" },
+  fail: { label: "Fail", color: "#c0283a" },
   "n/a": { label: "n/a", color: "#8f8f8f" },
 };
 

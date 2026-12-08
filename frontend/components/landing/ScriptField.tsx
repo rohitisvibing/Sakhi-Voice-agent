@@ -9,6 +9,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { GREETINGS } from "./greetings";
+import { isLightTheme } from "@/lib/theme";
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const T_SPHERE = 1700; // resting as her orb
@@ -214,8 +215,8 @@ export default function ScriptField({ onWord, onFail, stageY }: FieldProps) {
       uPointer: { value: new THREE.Vector2(1e5, 1e5) },
       uTilt: { value: new THREE.Vector2() },
       uDpr: { value: dpr },
-      uAurora: { value: color("--aurora", "#ffffff") },
-      uEmber: { value: color("--ember", "#a3a3a3") },
+      uAurora: { value: color("--aurora", "#000000") },
+      uEmber: { value: color("--ember", "#6b6b6b") },
     };
     const mat = new THREE.ShaderMaterial({
       vertexShader: vertex,
@@ -223,7 +224,8 @@ export default function ScriptField({ onWord, onFail, stageY }: FieldProps) {
       uniforms,
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      // Light page: dark dots painted normally. Dark page: additive glow.
+      blending: isLightTheme() ? THREE.NormalBlending : THREE.AdditiveBlending,
     });
     const points = new THREE.Points(geo, mat);
     points.frustumCulled = false;

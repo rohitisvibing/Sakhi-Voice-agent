@@ -15,8 +15,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
-  colorScheme: "dark",
+  themeColor: "#ffffff",
+  colorScheme: "light",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -26,7 +26,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`dark ${hanken.variable} ${instrument.variable} ${kannada.variable} ${devanagari.variable} h-full antialiased`}
+      className={`${hanken.variable} ${instrument.variable} ${kannada.variable} ${devanagari.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-bg text-ink">
         <Providers>{children}</Providers>

@@ -208,7 +208,7 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
         const near = Math.max(0, Math.min(1, depth));
         let a = p.alpha * (0.12 + near * 0.88);
         if (p.band > 0.001) a += p.band * 0.55 * Math.exp(-((d.y - bandY) ** 2) / 0.012) * near;
-        a = Math.min(1, a);
+        a = Math.min(1, light ? a * 1.3 : a);
         const white = 0.15 + near * 0.35;
         const hi = light ? 0 : 255; // highlights move toward the page's ink
         const r = lerp(tr, hi, white) | 0;

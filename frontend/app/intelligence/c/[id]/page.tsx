@@ -5,7 +5,7 @@ import { Debugger } from "@/components/intel/Debugger";
 export default function Page({ params }: PageProps<"/intelligence/c/[id]">) {
   return (
     <IntelShell demo={false}>
-      <Suspense fallback={<div className="h-dvh bg-bg" />}>{params.then(({ id }) => <Debugger id={id} />)}</Suspense>
+      <Suspense fallback={<div className="h-dvh" />}>{params.then(({ id }) => <Debugger id={id} />)}</Suspense>
     </IntelShell>
   );
 }

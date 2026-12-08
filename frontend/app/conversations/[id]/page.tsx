@@ -3,7 +3,7 @@ import { Workspace } from "@/components/conversation/Workspace";
 
 export default function ConversationPage({ params }: PageProps<"/conversations/[id]">) {
   return (
-    <Suspense fallback={<div className="h-dvh bg-bg" />}>
+    <Suspense fallback={<div className="h-dvh" />}>
       {params.then(({ id }) => (
         <Workspace id={id} />
       ))}

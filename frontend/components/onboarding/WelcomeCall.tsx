@@ -94,7 +94,7 @@ export function WelcomeCall({ price, onClose }: { price: number; onClose: (choic
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-title"
-      className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-bg"
+      className="fixed inset-0 z-40 flex flex-col overflow-y-auto paper"
       initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 1.02 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96, filter: "blur(6px)" }}

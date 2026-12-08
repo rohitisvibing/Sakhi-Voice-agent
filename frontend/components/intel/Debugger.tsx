@@ -248,7 +248,7 @@ function TranscriptPane({ view, selectedLine, onLine, t0 }: { view: Conversation
   useEffect(() => sel.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), [selectedLine]);
   return (
     <aside aria-label="Transcript" className="hidden w-80 shrink-0 overflow-y-auto border-r border-line xl:block">
-      <p className="sticky top-0 z-10 border-b border-line bg-bg px-4 py-2 text-meta text-ink-3">Transcript. Click a line to find it on the timeline.</p>
+      <p className="sticky top-0 z-10 border-b border-line bg-bg/80 backdrop-blur-sm px-4 py-2 text-meta text-ink-3">Transcript. Click a line to find it on the timeline.</p>
       <ol className="px-2 py-2">
         {lines.map((l) => {
           const f = flagged.get(l.id);

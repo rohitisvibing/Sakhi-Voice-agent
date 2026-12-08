@@ -3,7 +3,9 @@
 import { useEffect, useRef } from "react";
 import type { ConversationState } from "@/types/api";
 import { STATE_PARAMS } from "@/components/orb/AgentOrb";
-import { forLight, isLightTheme } from "@/lib/theme";
+import { forLight, isLightTheme, type RGB } from "@/lib/theme";
+
+const PETAL: RGB = [238, 196, 208];
 
 /**
  * The room light. A fixed layer behind the page whose colour and strength follow the
@@ -34,8 +36,11 @@ export function AmbientGlow({ state, levelRef }: { state: ConversationState; lev
       const raw = Math.min(1, Math.max(0, levelRef?.current ?? 0));
       level += (raw - level) * (raw > level ? 0.35 : 0.08);
       const a = 0.05 + p.glow * 0.45 + level * p.levelGain * 0.5;
-      const t = light ? forLight(p.tint) : p.tint;
-      return [t[0], t[1], t[2], light ? a * 0.35 : a];
+      // On a light page a grey or white tint would read as dirt: neutral states glow petal pink,
+      // status states keep their (darkened) colour.
+      const grey = Math.abs(p.tint[0] - p.tint[1]) < 8 && Math.abs(p.tint[1] - p.tint[2]) < 8;
+      const t = light ? (grey ? PETAL : forLight(p.tint)) : p.tint;
+      return [t[0], t[1], t[2], light ? a * (grey ? 0.9 : 0.3) : a];
     };
     const apply = (v: [number, number, number, number]) => {
       node.style.setProperty("--glow-rgb", `${v[0] | 0} ${v[1] | 0} ${v[2] | 0}`);

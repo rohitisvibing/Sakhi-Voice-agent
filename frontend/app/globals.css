@@ -63,9 +63,16 @@
   --warning: #9a6200;   /* needs you */
   --error: #c0283a;
 
-  /* Ambient room light, set by <AmbientGlow>. */
-  --glow-rgb: 0 0 0;
-  --glow-a: 0.04;
+  /* Mogra (jasmine): the page carries the flower's colours. A bud's pink tip at the top,
+     white petals in the middle, a little stem green at the very bottom. */
+  --petal: #fbeef2;
+  --leaf: #eef4ec;
+  --paper: linear-gradient(180deg, var(--petal) 0%, #fdf6f8 16%, var(--bg) 40%, var(--bg) 66%,
+    #f8faf6 84%, var(--leaf) 100%);
+
+  /* Ambient room light, set by <AmbientGlow>: neutral states glow petal pink. */
+  --glow-rgb: 238 196 208;
+  --glow-a: 0.2;
 
   --background: var(--bg);
   --foreground: var(--ink);
@@ -103,6 +110,7 @@
 
 .dark {
   color-scheme: dark;
+  --paper: linear-gradient(180deg, #120c0e 0%, #000000 38%, #000000 70%, #080b07 100%);
   --bg: #000000;
   --surface: #141414;
   --elevated: #1f1f1f;
@@ -162,6 +170,16 @@
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
   }
+  /* The page itself: one fixed layer behind everything (a fixed background-attachment
+     misbehaves on iOS Safari, a fixed pseudo-element doesn't). */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--paper);
+  }
   ::selection {
     background: var(--aurora-soft);
   }
@@ -192,4 +210,9 @@
   background:
     radial-gradient(60rem 38rem at 50% -8%, rgb(var(--glow-rgb) / var(--glow-a)), transparent 70%),
     radial-gradient(40rem 30rem at 50% 115%, rgb(var(--glow-rgb) / calc(var(--glow-a) * 0.45)), transparent 70%);
+}
+
+/* Full-screen overlays that must hide the page still wear the page's colours. */
+.paper {
+  background: var(--bg) var(--paper);
 }

@@ -38,12 +38,12 @@ export function Landing() {
   const shown = plain ? null : lang;
 
   return (
-    <main className="relative min-h-dvh overflow-hidden bg-bg">
+    <main className="relative min-h-dvh overflow-hidden">
       {/* The room light, so there's never a blank screen while the scene loads. */}
       <div
         aria-hidden
         className="pointer-events-none fixed inset-0"
-        style={{ background: `radial-gradient(60% 45% at 50% ${narrow ? 30 : 34}%, rgb(0 0 0 / 0.035), transparent 70%)` }}
+        style={{ background: `radial-gradient(60% 45% at 50% ${narrow ? 30 : 34}%, rgb(238 196 208 / 0.32), transparent 70%)` }}
       />
       <div className="fixed inset-0" aria-hidden>
         {plain ? (

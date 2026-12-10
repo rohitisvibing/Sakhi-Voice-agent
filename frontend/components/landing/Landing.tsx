@@ -38,7 +38,7 @@ export function Landing() {
   const shown = plain ? null : lang;
 
   return (
-    <main className="relative min-h-dvh overflow-hidden">
+    <main className="leak relative min-h-dvh overflow-hidden">
       {/* The room light, so there's never a blank screen while the scene loads. */}
       <div
         aria-hidden

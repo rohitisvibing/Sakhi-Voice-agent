@@ -140,7 +140,7 @@ const Row = memo(function Row({
       <div
         className={cn(
           "max-w-[88%] py-0.5 transition-colors duration-700",
-          isAgent ? "border-l-2 border-aurora/70 pl-3.5 pr-2" : "border-r-2 pl-2 pr-3.5",
+          isAgent ? "rule-sakhi pl-3.5 pr-2" : "border-r-2 pl-2 pr-3.5",
           isThem && "border-ember/70",
           !isAgent && !isThem && "border-ink-2/60",
           highlighted && "bg-aurora-soft",
@@ -252,7 +252,7 @@ export function Transcript({
 
   return (
     <div className={cn("relative min-h-0", className)}>
-      <div ref={scroller} className="h-full overflow-y-auto overscroll-contain px-1" aria-live="polite" aria-relevant="additions" role="log" aria-label="Live transcript">
+      <div ref={scroller} className="h-full overflow-y-auto overscroll-contain px-1 pt-3 [mask-image:linear-gradient(to_bottom,transparent,black_1.25rem)]" aria-live="polite" aria-relevant="additions" role="log" aria-label="Live transcript">
         <div ref={list}>
           {empty ? (
             <p className="sr-only">Nothing said yet.</p>

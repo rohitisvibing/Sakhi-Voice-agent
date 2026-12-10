@@ -90,7 +90,7 @@ export function AddToMeet({ missionId, objective }: { missionId: string; objecti
             <SheetTitle className="font-serif text-[2rem] font-normal leading-tight text-ink">Add Sakhi to this meeting?</SheetTitle>
             <SheetDescription className="mt-1 text-body text-ink-2">{url?.replace("https://", "")}</SheetDescription>
           </div>
-          <p className="border-l-2 border-aurora/70 pl-3.5 text-body text-ink">{objective}</p>
+          <p className="rule-sakhi pl-3.5 text-body text-ink">{objective}</p>
           <ul className="list-disc space-y-1.5 pl-5 text-meta text-ink-2">
             <li>Someone in the meeting has to admit her.</li>
             <li>She says she&apos;s an AI and that the conversation is transcribed. Tell people beforehand too: the meeting service also records it and deletes it after an hour.</li>

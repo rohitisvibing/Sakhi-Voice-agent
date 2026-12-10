@@ -3,19 +3,22 @@
 import { ThinkingOrb, type OrbState } from "thinking-orbs";
 import type { ConversationState, MissionStatus } from "@/types/api";
 
+/** While Sakhi herself is working, her glyph wears her colour (the violet end of the leak). */
+const SAKHI = "#7c4de6";
+
 const STATE_TO_ORB: Record<ConversationState, { state: OrbState; paused?: boolean; color?: string }> = {
   idle: { state: "breathing", paused: true },
   ready: { state: "breathing" },
-  preparing: { state: "connecting", color: "#000000" },
-  connecting: { state: "connecting", color: "#000000" },
-  listening: { state: "listening", color: "#6b6b6b" },
-  thinking: { state: "working", color: "#000000" },
-  speaking: { state: "composing", color: "#000000" },
-  interrupted: { state: "listening", color: "#6b6b6b" },
+  preparing: { state: "connecting", color: SAKHI },
+  connecting: { state: "connecting", color: SAKHI },
+  listening: { state: "listening", color: "#64616e" },
+  thinking: { state: "working", color: SAKHI },
+  speaking: { state: "composing", color: SAKHI },
+  interrupted: { state: "listening", color: "#64616e" },
   paused: { state: "breathing", paused: true },
-  awaiting_approval: { state: "breathing", color: "#9a6200" },
-  completed: { state: "solving", paused: true, color: "#1d7a4c" },
-  failed: { state: "breathing", paused: true, color: "#c0283a" },
+  awaiting_approval: { state: "breathing", color: "#8a5500" },
+  completed: { state: "solving", paused: true, color: "#17703f" },
+  failed: { state: "breathing", paused: true, color: "#b3263a" },
 };
 
 /** Small animated glyph for lists and transcript rows (thinking-orbs, MIT). */

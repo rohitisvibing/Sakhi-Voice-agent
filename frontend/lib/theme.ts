@@ -12,15 +12,15 @@ export function isLightTheme(): boolean {
   return lum > 0.5;
 }
 
-/** The page is vivid colour (the light leak): the orb draws as light, not as ink. */
-export function isVivid(): boolean {
+/** The element sits on the light leak (vivid colour): draw as light, not as ink. */
+export function isVivid(el?: Element | null): boolean {
   if (typeof window === "undefined") return false;
-  return getComputedStyle(document.documentElement).getPropertyValue("--vivid").trim() === "1";
+  return getComputedStyle(el ?? document.documentElement).getPropertyValue("--vivid").trim() === "1";
 }
 
 /** Draw dark marks on a light page (true), or light on dark or on colour (false). */
-export function drawsAsInk(): boolean {
-  return isLightTheme() && !isVivid();
+export function drawsAsInk(el?: Element | null): boolean {
+  return isLightTheme() && !isVivid(el);
 }
 
 /** A colour drawn for a dark page, made to read on a light one: greys invert, colours darken. */

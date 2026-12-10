@@ -172,7 +172,7 @@ export function OutcomeReportView({ id }: { id: string }) {
                     {r.excerpts.map((x, i) => {
                       const them = !/agent/i.test(x.speaker);
                       return (
-                        <li key={i} className={cn("text-body", them ? "border-r-2 border-ember/60 pr-3 text-right text-ember" : "border-l-2 border-aurora/60 pl-3 text-ink")}>
+                        <li key={i} className={cn("text-body", them ? "border-r-2 border-ember/60 pr-3 text-right text-ember" : "rule-sakhi pl-3 text-ink")}>
                           <span className="sr-only">{x.speaker}: </span>
                           {x.text}
                         </li>

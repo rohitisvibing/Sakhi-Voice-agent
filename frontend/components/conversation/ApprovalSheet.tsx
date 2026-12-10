@@ -50,7 +50,7 @@ export function ApprovalSheet({
               {differs(approval.request_en, approval.request) && <span lang="en" className="mt-1 block text-body text-ink-2">{approval.request_en}</span>}
             </p>
           )}
-          <p className="border-l-2 border-aurora/70 pl-3.5 text-lead text-ink">
+          <p className="rule-sakhi pl-3.5 text-lead text-ink">
             <span className="sr-only">The agent wants to say: </span>
             {approval.proposed}
             {differs(approval.proposed_en, approval.proposed) && <span lang="en" className="mt-1 block text-body text-ink-2">{approval.proposed_en}</span>}

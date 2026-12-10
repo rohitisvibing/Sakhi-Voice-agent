@@ -18,7 +18,7 @@ export function IntelShell({ demo, children }: { demo: boolean; children: React.
   const base = demo ? "/intelligence/demo" : "/intelligence";
   return (
     <IntelBase.Provider value={{ demo, base }}>
-      <div className="flex min-h-dvh text-ink">
+      <div className="leak flex min-h-dvh text-ink">
         <Suspense fallback={<Rail base={base} demo={demo} path="" />}>
           <CurrentRail base={base} demo={demo} />
         </Suspense>

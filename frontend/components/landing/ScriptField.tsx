@@ -202,7 +202,7 @@ export default function ScriptField({ onWord, onFail, stageY }: FieldProps) {
     geo.setAttribute("aToSphere", toS);
     geo.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 1));
 
-    const css = getComputedStyle(document.documentElement);
+    const css = getComputedStyle(el);
     // Raw sRGB values: the shader writes them straight to the screen, like the CSS does.
     const color = (v: string, d: string) => {
       const c = new THREE.Color();
@@ -220,8 +220,8 @@ export default function ScriptField({ onWord, onFail, stageY }: FieldProps) {
       uAurora: { value: color("--orb-ink", "#ffffff") },
       uEmber: { value: color("--orb-ember", "#ffd7c4") },
       // On the light leak, white points need a little more body to read against the pink.
-      uScale: { value: isVivid() ? 1.3 : 1 },
-      uGain: { value: isVivid() ? 1.35 : 1 },
+      uScale: { value: isVivid(el) ? 1.3 : 1 },
+      uGain: { value: isVivid(el) ? 1.35 : 1 },
     };
     const mat = new THREE.ShaderMaterial({
       vertexShader: vertex,
@@ -230,7 +230,7 @@ export default function ScriptField({ onWord, onFail, stageY }: FieldProps) {
       transparent: true,
       depthWrite: false,
       // On colour or dark: additive light. On a plain light page: dark dots painted normally.
-      blending: drawsAsInk() ? THREE.NormalBlending : THREE.AdditiveBlending,
+      blending: drawsAsInk(el) ? THREE.NormalBlending : THREE.AdditiveBlending,
     });
     const points = new THREE.Points(geo, mat);
     points.frustumCulled = false;

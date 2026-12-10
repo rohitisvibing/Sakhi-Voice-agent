@@ -54,6 +54,17 @@ export const STATE_PARAMS: Record<ConversationState, Params> = {
 };
 
 const DOTS = 720;
+
+/** Sakhi's colour across the sphere, left to right: the light leak, deep enough for white. */
+const LEAK: RGB[] = [[124, 77, 230], [196, 72, 214], [226, 64, 140], [228, 86, 62], [224, 118, 34]];
+const HALO: RGB = [226, 64, 140];
+function leakAt(u: number): RGB {
+  const x = Math.max(0, Math.min(0.9999, u)) * (LEAK.length - 1);
+  const i = Math.floor(x);
+  const t = x - i;
+  const [a, b] = [LEAK[i], LEAK[i + 1]];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 interface Dot {
@@ -120,9 +131,9 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const dots = buildSphere(DOTS);
-    const light = drawsAsInk();
+    const light = drawsAsInk(canvas);
     // On the light leak the orb is a pearl: light caught in the colour, with a soft core.
-    const vivid = isVivid();
+    const vivid = isVivid(canvas);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let width = 0;
     let height = 0;
@@ -165,7 +176,11 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
       const cy = height / 2 + Math.sin(time * 0.8) * p.float * size;
       const breathe = 1 + Math.sin(time * 1.4) * p.breathe;
       const R = (size / 2) * 0.78 * p.radius * breathe * (1 + lv * 0.35);
-      const [tr, tg, tb] = light ? forLight(p.tint) : p.tint;
+      const base = light ? forLight(p.tint) : p.tint;
+      // On the plain light app Sakhi is the one thing in colour: her neutral states draw in the
+      // leak; listening, needs-you, done and failed keep their own quieter colours.
+      const brand = light ? Math.max(0, Math.min(1, (Math.min(p.tint[0], p.tint[1], p.tint[2]) - 200) / 55)) : 0;
+      const [tr, tg, tb] = brand > 0 ? [lerp(base[0], HALO[0], brand), lerp(base[1], HALO[1], brand), lerp(base[2], HALO[2], brand)] : base;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -221,11 +236,18 @@ export function AgentOrb({ state, levelRef, className, label }: AgentOrbProps) {
         let a = p.alpha * (0.12 + near * 0.88);
         if (p.band > 0.001) a += p.band * 0.55 * Math.exp(-((d.y - bandY) ** 2) / 0.012) * near;
         a = Math.min(1, light ? a * 1.3 : vivid ? a * 1.15 : a);
-        const white = 0.15 + near * 0.35;
+        let [dr, dg, db] = brand > 0 ? [base[0], base[1], base[2]] : [tr, tg, tb];
+        if (brand > 0) {
+          const l = leakAt((px - cx + R) / (2 * R));
+          dr = lerp(dr, l[0], brand);
+          dg = lerp(dg, l[1], brand);
+          db = lerp(db, l[2], brand);
+        }
+        const white = (0.15 + near * 0.35) * (1 - 0.75 * brand);
         const hi = light ? 0 : 255; // highlights move toward the page's ink
-        const r = lerp(tr, hi, white) | 0;
-        const gg = lerp(tg, hi, white) | 0;
-        const b = lerp(tb, hi, white) | 0;
+        const r = lerp(dr, hi, white) | 0;
+        const gg = lerp(dg, hi, white) | 0;
+        const b = lerp(db, hi, white) | 0;
         ctx.fillStyle = `rgba(${r},${gg},${b},${a})`;
         ctx.beginPath();
         ctx.arc(px, py, dotBase * (0.45 + near * 1.05) * (vivid ? 1.2 : 1), 0, Math.PI * 2);

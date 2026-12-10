@@ -403,6 +403,17 @@ export function Workspace({ id }: { id: string }) {
                 submit();
               }}
             >
+              {pending && !approvalOpen && (
+                <button
+                  type="button"
+                  onClick={() => setApprovalOpen(true)}
+                  className="mb-2 flex min-h-11 w-full items-center gap-2 rounded-2xl bg-bg px-4 text-body ring-1 ring-warning/50 transition-colors hover:bg-surface"
+                >
+                  <span className="size-2 animate-pulse rounded-full bg-warning" aria-hidden />
+                  <span className="text-warning">Needs you</span>
+                  <span className="ml-auto text-ink underline decoration-ink-3 underline-offset-4">Review</span>
+                </button>
+              )}
               <AnimatePresence initial={false}>
                 {canNudge && focused && !text && (
                   <motion.div
@@ -546,11 +557,11 @@ export function Workspace({ id }: { id: string }) {
         ))}
       </div>
 
-      {pending && !approvalOpen && !floating.win && (
+      {pending && !approvalOpen && !floating.win && !(!finished && begun && (!meet || inMeeting)) && (
         <button
           type="button"
           onClick={() => setApprovalOpen(true)}
-          className="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 mx-auto flex w-fit items-center gap-2 rounded-full bg-elevated px-5 py-3 text-body text-warning shadow-xl ring-1 ring-warning/50 lg:bottom-8"
+          className="fixed inset-x-0 bottom-[calc(8.75rem+env(safe-area-inset-bottom))] z-30 mx-auto flex w-fit items-center gap-2 rounded-full bg-bg px-5 py-3 text-body text-warning shadow-lg ring-1 ring-warning/50 lg:bottom-8"
         >
           <span className="size-2 animate-pulse rounded-full bg-warning" aria-hidden /> Needs you
         </button>

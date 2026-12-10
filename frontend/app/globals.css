@@ -45,34 +45,36 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Sakhi tokens: light leak. Bands of violet, orchid, pink, coral and orange drift behind
-   everything, under film grain, with a burnt shadow in the bottom-right corner. Text is black, secondary
-   text translucent black (it takes the colour beneath it), panels frosted white. The dark set
-   stays below under .dark. */
+/* Sakhi tokens. The app is quiet: white paper, lilac-grey surfaces, black ink. The light leak
+   (violet, orchid, pink, coral, orange) belongs to Sakhi alone: her orb and the rule beside her
+   lines. Pages that show her off (landing, Intelligence, the Meet tile) wear the whole leak:
+   see .leak below. Every text colour is at least 5:1 on white, surface and elevated. */
 :root {
   color-scheme: light;
-  --vivid: 1;           /* read by the orb: draw as light on colour */
-  --bg: #ffffff;        /* paper: text on black buttons, frosted panels */
-  --canvas: #e86ad0;    /* under the moving bands */
-  --surface: rgb(255 255 255 / 0.55);
-  --elevated: rgb(255 255 255 / 0.74);
-  --sheet: rgb(255 255 255 / 0.9);
-  --line: rgb(0 0 0 / 0.14);
+  --vivid: 0;           /* read by the orb: 1 = draw as light on colour */
+  --bg: #ffffff;
+  --surface: #f5f4f8;
+  --elevated: #ebe9f1;
+  --sheet: #ffffff;
+  --line: #dedce6;
   --ink: #000000;
-  --ink-2: rgb(0 0 0 / 0.8);    /* ≥ 5.2:1 on every band */
-  --ink-3: rgb(0 0 0 / 0.72);   /* ≥ 4.5:1 on every band */
-  --aurora: #000000;            /* every action */
-  --aurora-soft: rgb(255 255 255 / 0.42);
-  --ember: rgb(0 0 0 / 0.6);    /* the other side */
-  --success: #032a15;  /* status colours are deep so they read on every band */
-  --warning: #362100;   /* needs you */
-  --error: #520512;
-  --orb-ink: #ffffff;   /* the orb is light caught in the colour */
-  --orb-ember: #ffd7c4;
+  --ink-2: #45434d;     /* 9.7:1 on white */
+  --ink-3: #64616e;     /* 6.0:1 on white, 5.0:1 on elevated */
+  --aurora: #000000;    /* every action */
+  --aurora-soft: rgb(124 77 230 / 0.12);   /* selection and highlight: a breath of violet */
+  --ember: #64616e;     /* the other side */
+  --success: #17703f;
+  --warning: #8a5500;   /* needs you */
+  --error: #b3263a;
+  --orb-ink: #000000;
+  --orb-ember: #64616e;
+  /* Sakhi's colour, for the few marks that are hers. */
+  --leak: linear-gradient(90deg, #7c4de6, #c448d6 26%, #e2408c 52%, #e4563e 76%, #e07622);
+  --leak-v: linear-gradient(180deg, #7c4de6, #c448d6 26%, #e2408c 52%, #e4563e 76%, #e07622);
 
-  /* Ambient room light, set by <AmbientGlow>: a white bloom. */
-  --glow-rgb: 255 255 255;
-  --glow-a: 0.18;
+  /* Ambient room light, set by <AmbientGlow>: off unless the state needs you. */
+  --glow-rgb: 0 0 0;
+  --glow-a: 0;
 
   --background: var(--bg);
   --foreground: var(--ink);
@@ -133,6 +135,31 @@
   --glow-a: 0.12;
 }
 
+/* The light leak: bands of violet, orchid, pink, coral and orange drifting behind the page,
+   under film grain, with a burnt shadow in the bottom-right corner. Text there is black and
+   secondary text translucent black, so it takes the colour beneath it (at least 4.5:1 on every
+   band); panels are frosted white. */
+.leak,
+.paper {
+  --vivid: 1;
+  --canvas: #e86ad0;
+  --surface: rgb(255 255 255 / 0.55);
+  --elevated: rgb(255 255 255 / 0.74);
+  --sheet: rgb(255 255 255 / 0.9);
+  --line: rgb(0 0 0 / 0.14);
+  --ink-2: rgb(0 0 0 / 0.8);
+  --ink-3: rgb(0 0 0 / 0.72);
+  --aurora-soft: rgb(255 255 255 / 0.42);
+  --ember: rgb(0 0 0 / 0.6);
+  --success: #032a15;
+  --warning: #362100;
+  --error: #520512;
+  --orb-ink: #ffffff;
+  --orb-ember: #ffd7c4;
+  --glow-rgb: 255 255 255;
+  --glow-a: 0.18;
+}
+
 @theme inline {
   --font-sans: var(--font-hanken), var(--font-kannada), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-instrument), var(--font-kannada), var(--font-devanagari), ui-serif, Georgia, serif;
@@ -170,15 +197,15 @@
   }
   body {
     @apply text-foreground;
-    background-color: var(--canvas);
+    background-color: var(--bg);
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
   }
-  /* The light leak. ::before is a strip three screens wide whose two halves are identical,
+  /* The light leak's layers. ::before is a strip three screens wide whose two halves are identical,
      sliding left by one half per loop, so the bands drift forever without a seam. Moving it
      with transform keeps it on the compositor. ::after holds what doesn't move: the burnt
      shadow in the bottom-right corner (kept clear of where screens put text) and the grain. */
-  body::before {
+  .leak::before {
     content: "";
     position: fixed;
     top: 0;
@@ -198,7 +225,7 @@
     will-change: transform;
     animation: sakhi-drift 150s linear infinite;
   }
-  body::after {
+  .leak::after {
     content: "";
     position: fixed;
     inset: 0;
@@ -212,7 +239,7 @@
   }
   /* Phones scroll long pages through that corner: keep the shadow small there. */
   @media (max-width: 640px) {
-    body::after {
+    .leak::after {
       background:
         url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 -.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
         radial-gradient(34vw 18vh at 110% 104%, rgb(26 12 8 / 0.7), rgb(70 26 12 / 0.35) 40%,
@@ -235,7 +262,7 @@
     font-variant-numeric: tabular-nums;
   }
   @media (prefers-reduced-motion: reduce) {
-    body::before {
+    .leak::before {
       animation: none;
     }
     *, *::before, *::after {
@@ -263,4 +290,10 @@
 .paper {
   background: linear-gradient(90deg, #b27cf5 0%, #e46ff0 22%, #ee6cd2 40%, #ef6c86 64%,
     #ea7a35 88%, #c8642a 100%);
+}
+
+/* Sakhi's lines carry her colour: a 2px rule of the leak, top to bottom. */
+.rule-sakhi {
+  border-left: 2px solid transparent;
+  border-image: var(--leak-v) 1;
 }

@@ -206,7 +206,7 @@ export function MissionComposer({ greeting }: { greeting?: string }) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-40 grid place-items-center bg-white/15 backdrop-blur-xl"
+            className="fixed inset-0 z-40 grid place-items-center bg-bg/90 backdrop-blur-md"
             aria-live="polite"
           >
             <div className="size-56">

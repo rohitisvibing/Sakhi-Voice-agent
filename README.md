@@ -19,7 +19,7 @@ Write one sentence, or say it into the mic: *"Get my rent down from ₹35,000 to
 <table>
   <tr>
     <td align="center" width="33%"><img src="screenshots/describe.jpg" width="260" alt="Home screen: a rent request typed into the composer, with the language set to Odia"><br><sub>Say what you need and pick her language</sub></td>
-    <td align="center" width="33%"><img src="screenshots/review.jpg" width="260" alt="Mission review: the ₹30k aim and ₹32k limit on a track, a question about when the new rent applies, and who she speaks to"><br><sub>Check the mission</sub></td>
+    <td align="center" width="33%"><img src="screenshots/review.jpg" width="260" alt="Mission review: the ₹30k aim and ₹32k limit on a track, a question for you about the mission, and who she speaks to in which language"><br><sub>Check the mission</sub></td>
     <td align="center" width="33%"><img src="screenshots/ready.jpg" width="260" alt="Ready screen: the orb, her opening line in Odia, and a choice of Practice, In person or Google Meet"><br><sub>She's ready, in Odia</sub></td>
   </tr>
 </table>
@@ -34,7 +34,7 @@ Hold the phone between you and the other person, or practise first against an AI
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="screenshots/practice.jpg" width="260" alt="A practice conversation in Kannada with English under each line; the landlord offers ₹32,500, past the ₹32k limit, and she says she'll check with Ananya"><br><sub>A practice run in Kannada</sub></td>
+    <td align="center" width="33%"><img src="screenshots/practice.jpg" width="260" alt="A practice conversation in Kannada with English under each line; the landlord holds at ₹32,000 with conditions, and she says she'll check with Ananya, with a Needs you bar above the nudge box"><br><sub>A practice run in Kannada</sub></td>
     <td align="center" width="33%"><img src="screenshots/approval.jpg" width="260" alt="'Your call' sheet: the landlord's offer, the counter she wants to make, and Approve, Decline or write your own"><br><sub>Past your limit, she asks you</sub></td>
     <td align="center" width="33%"><img src="screenshots/privacy.jpg" width="260" alt="'About you': each profile field has four sharing options, from share to never"><br><sub>You decide what she may share</sub></td>
   </tr>
